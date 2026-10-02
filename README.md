@@ -1,36 +1,118 @@
-This is a [Next.js](https://nextjs.org) project bootstrapped with [`create-next-app`](https://nextjs.org/docs/app/api-reference/cli/create-next-app).
+# DesignSync
 
-## Getting Started
+**Make the live site match the design, pixel for pixel.**
+DesignSync compares a live website with its Figma design. It finds every gap in layout, spacing, typography and color, and
+lets you close them by dragging elements on the page or by asking a Claude-powered agent. When you're done, it ships the fixes
+as a GitHub pull request.
 
-First, run the development server:
+> Final project — *From Idea To Reality: App Using AI* (2026)
 
-```bash
-npm run dev
-# or
-yarn dev
-# or
-pnpm dev
-# or
-bun dev
+---
+
+## Features
+
+| | Feature | What it does |
+|---|---|---|
+| 🎯 | **Figma ↔ live comparison** | Pulls the frame through the Figma REST API, renders the site at the same width with Playwright and matches every layer to its DOM element (text similarity, geometry/IoU, fill color). |
+| 🧠 | **Root-cause gap engine** | Detects position, size, typography (family/size/weight/line-height/tracking), color (CIEDE2000), padding/gap, radius, changed copy and missing elements. Flow-aware analysis attributes offsets to the parent padding or sibling above, so you see the cause and not 30 echoes of it. |
+| ✨ | **Claude review** | Claude Vision looks at both screenshots plus the engine's findings, removes false positives, explains each gap, adds what the engine missed, and gives a fidelity score. |
+| 🖱️ | **Visual editor** | The real site runs inside the workbench. Click to select, drag to move, use the handles to resize, nudge with the arrow keys, measure distances with Alt and press Enter to jump to the parent. A design onion-skin (with difference blend) sits on top while you edit. |
+| 🔍 | **Inspector** | Shows live values next to design values for every property, with one-click **Match design**. |
+| 🤖 | **AI fix agent** | A chat agent with tools (`list_gaps`, `inspect_element`, `inspect_design`, `apply_css`, `set_gap_status`) that inspects, reasons and applies fixes live. |
+| ↩️ | **Change set** | Every edit, whether visual, from the inspector, from a gap or from the AI, lands in one change set with undo/redo, a CSS export and **Verify fixes**, which re-scans with the changes applied. |
+| 🚀 | **Pull request agent** | Claude explores the GitHub repo, finds the code behind each change and edits it idiomatically (CSS rules, design tokens, Tailwind classes). The edits are committed to a new branch and a PR opens with a change table. |
+| 🖼️ | **No Figma? No problem** | Upload a PNG mockup and Claude Vision extracts the layers, or use an offline Figma JSON export. |
+
+## Architecture
+
+```mermaid
+flowchart LR
+  subgraph Browser["Workbench (Next.js / React)"]
+    UI[Gap list · Canvas · Inspector · AI chat]
+    IF["iframe: live site + injected editor (Shadow DOM)"]
+    UI <-- postMessage --> IF
+  end
+
+  subgraph Server["Next.js API routes (Node)"]
+    SCAN[Scan pipeline]
+    PROXY["/api/proxy"]
+    AGENT[Fix agent]
+    PR[PR agent]
+  end
+
+  UI -->|POST /scan| SCAN
+  IF -->|GET| PROXY -->|fetch HTML + inject editor| SITE[(Live website)]
+  SCAN -->|REST: nodes + PNG render| FIGMA[(Figma API)]
+  SCAN -->|Playwright: DOM, computed styles, screenshot| SITE
+  SCAN --> ENGINE[Matcher → Gap engine → Pixel diff]
+  UI -->|POST /review| CLAUDE[(Anthropic API · Claude)]
+  UI -->|POST /chat| AGENT -->|tool use| CLAUDE
+  UI -->|POST /pr| PR -->|tool use| CLAUDE
+  PR -->|Octokit: tree, commit, branch, PR| GH[(GitHub API)]
 ```
 
-Open [http://localhost:3000](http://localhost:3000) with your browser to see the result.
+**Flow (which API is called when)**
 
-You can start editing the page by modifying `app/page.tsx`. The page auto-updates as you edit the file.
+1. **Scan** (`POST /api/projects/:id/scan`)
+   - **Figma API**: `GET /v1/files/:key/nodes` (layers) and `GET /v1/images/:key` (PNG render).
+   - **Playwright** renders the site at the frame's width and extracts every visible element with its computed styles, a stable selector and a full-page screenshot.
+   - Matcher → gap engine → `pixelmatch` diff. Results are stored under `./data`.
+2. **AI review** (`POST /api/scans/:id/review`): **Anthropic Messages API** with both images and the gap list, using forced tool output.
+3. **Visual editing**: `/api/proxy` serves the site with a `<base href>` and the editor script. The editor and the workbench talk over `postMessage`, and changes become a live override stylesheet.
+4. **AI agent** (`POST /api/projects/:id/chat`): a Claude tool-use loop over the scan data. `apply_css` writes into the change set.
+5. **Pull request** (`POST /api/projects/:id/pr`, streamed NDJSON)
+   - **GitHub API** fetches the repo tree.
+   - A **Claude** tool-use loop runs `search`, `read_file` and `edit_file`.
+   - **GitHub API** then creates a tree, a commit, a branch and the pull request.
 
-This project uses [`next/font`](https://nextjs.org/docs/app/building-your-application/optimizing/fonts) to automatically optimize and load [Geist](https://vercel.com/font), a new font family for Vercel.
+### Tech stack
+Next.js 16 (App Router) · React 19 · TypeScript · Tailwind CSS 4 · Playwright · Anthropic SDK (`claude-sonnet-5-5` by default) ·
+Figma REST API · Octokit · pixelmatch / pngjs · Zod · lucide-react
 
-## Learn More
+### Project layout
+```
+src/
+  app/                 pages + API routes (projects, scans, chat, proxy, pr)
+  components/          Home + workbench (GapPanel, Canvas, Inspector, ChatPanel, Panels)
+  lib/
+    capture.ts         Playwright capture of DOM + styles + screenshot
+    figma.ts           Figma API client and layer normaliser
+    match.ts           design-layer ↔ DOM-element matching
+    diff.ts            gap engine (flow-aware root-cause analysis)
+    pixel.ts           pixel diff
+    claude.ts          vision extraction, review, fix agent
+    github.ts          PR agent
+    editor-script.ts   the in-page visual editor
+    inpage.ts          shared in-page selector + extraction code
+public/demo/           "Lumen" demo site (with deliberate drift) + its design export
+scripts/               demo design generator, engine check
+```
 
-To learn more about Next.js, take a look at the following resources:
+## Getting started
 
-- [Next.js Documentation](https://nextjs.org/docs) - learn about Next.js features and API.
-- [Learn Next.js](https://nextjs.org/learn) - an interactive Next.js tutorial.
+```bash
+npm install
+npx playwright install chromium
+cp .env.example .env.local    # add your keys
+npm run dev                   # http://localhost:3000
+```
 
-You can check out [the Next.js GitHub repository](https://github.com/vercel/next.js) - your feedback and contributions are welcome!
+| Variable | Needed for |
+|---|---|
+| `ANTHROPIC_API_KEY` | AI review, image designs, fix agent, PR agent |
+| `FIGMA_TOKEN` | Figma-link projects (Figma → Settings → Security → Personal access tokens) |
+| `GITHUB_TOKEN` | Pull requests (fine-grained token: *Contents* + *Pull requests* read/write) |
+| `ANTHROPIC_MODEL` | Optional model override |
 
-## Deploy on Vercel
+### Try the demo
+Click **Try the demo** on the home page. It scans the bundled *Lumen* landing page against its design and finds about 35 gaps
+(6.3% pixel mismatch). Fix them all and press **Verify fixes**: the result drops to a handful of gaps and about 0.7% mismatch.
 
-The easiest way to deploy your Next.js app is to use the [Vercel Platform](https://vercel.com/new?utm_medium=default-template&filter=next.js&utm_source=create-next-app&utm_campaign=create-next-app-readme) from the creators of Next.js.
+Without an Anthropic key, the engine, visual editor, inspector, overlay, export and verify features still work. AI features
+need the key.
 
-Check out our [Next.js deployment documentation](https://nextjs.org/docs/app/building-your-application/deploying) for more details.
+### Scripts
+```bash
+npm run demo:design   # regenerate the demo's design export from public/demo/target.html
+npm run engine:check  # run the full matching + gap pipeline on the demo in the terminal
+```

@@ -6,7 +6,10 @@
     "dev": "next dev",
     "build": "next build",
     "start": "next start",
-    "lint": "eslint"
+    "lint": "eslint",
+    "demo:design": "node scripts/make-demo-design.mjs",
+    "engine:check": "tsx scripts/engine-check.ts",
+    "postinstall": "echo \"Tip: run npx playwright install chromium once\""
   },
   "dependencies": {
     "@anthropic-ai/sdk": "^0.131.0",
