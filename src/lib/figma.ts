@@ -25,6 +25,18 @@ async function figmaFetch<T>(path: string): Promise<T> {
   const res = await fetch(`${API}${path}`, { headers: { "X-Figma-Token": token } });
   if (!res.ok) {
     const body = await res.text();
+    if (res.status === 429) {
+      const wait = Number(res.headers.get("retry-after") || 0);
+      const when = wait > 0 ? ` Figma says to retry in ${wait >= 3600 ? `${Math.ceil(wait / 3600)} hour(s)` : `${Math.ceil(wait / 60)} minute(s)`}.` : "";
+      throw new Error(
+        `Figma API rate limit reached — free Figma plans allow only a few file reads per month.${when} ` +
+          `Workaround: in Figma run Plugins → Development → DesignSync → "Export selected frame for DesignSync", ` +
+          `then click Upload (↑) here and choose the JSON + PNG.`
+      );
+    }
+    if (res.status === 403 && body.includes("file_content:read")) {
+      throw new Error("Your Figma token is missing the \"File content: Read only\" scope. Create a new token with that scope and update FIGMA_TOKEN in .env.local.");
+    }
     throw new Error(`Figma API ${res.status}: ${body.slice(0, 200)}`);
   }
   return (await res.json()) as T;

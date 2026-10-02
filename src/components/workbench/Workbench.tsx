@@ -177,8 +177,8 @@ export default function Workbench({ projectId }: { projectId: string }) {
       notify(`Scan complete — ${s.gaps.length} gaps found`);
     } catch (e) {
       const msg = (e as Error).message;
-      if (/upload/i.test(msg)) setShowUpload(true);
-      else notify(msg);
+      if (/upload/i.test(msg) && project.designSource !== "figma") setShowUpload(true);
+      notify(msg);
     } finally {
       clearInterval(timer);
       setScanning(false);
@@ -333,9 +333,7 @@ export default function Workbench({ projectId }: { projectId: string }) {
         )}
 
         <div className="flex items-center gap-1.5 ml-2">
-          {project.designSource !== "figma" && (
-            <Button variant="ghost" size="sm" onClick={() => setShowUpload(true)} title="Upload design"><Upload className="size-3.5" /></Button>
-          )}
+          <Button variant="ghost" size="sm" onClick={() => setShowUpload(true)} title="Design source / upload export"><Upload className="size-3.5" /></Button>
           {scan && changes.length > 0 && (
             <Button size="sm" onClick={() => runScan(undefined, true)} disabled={scanning} title="Re-scan with your changes applied">
               <RefreshCw className="size-3.5" /> Verify fixes
@@ -421,7 +419,10 @@ export default function Workbench({ projectId }: { projectId: string }) {
         </aside>
       </div>
 
-      {showUpload && <UploadDialog project={project} onClose={() => setShowUpload(false)} onSubmit={(f) => runScan(f)} />}
+      {showUpload && (
+        <UploadDialog project={project} onClose={() => setShowUpload(false)} onSubmit={(f) => runScan(f)}
+          onRefresh={() => { const f = new FormData(); f.set("refreshDesign", "true"); runScan(f); }} />
+      )}
       {showPr && (
         <PrDialog project={project} changes={changes} onClose={() => setShowPr(false)}
           onSaveRepo={async (repo, baseBranch) => setProject(await api.updateProject(project.id, { repo, baseBranch }))}

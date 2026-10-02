@@ -12,6 +12,7 @@ export async function POST(req: Request, ctx: RouteContext<"/api/projects/[id]/s
     if (!project) return notFound("Project not found");
 
     let withChanges = false;
+    let refreshDesign = false;
     if (req.headers.get("content-type")?.includes("multipart/form-data")) {
       const form = await req.formData();
       const img = form.get("designImage");
@@ -19,6 +20,7 @@ export async function POST(req: Request, ctx: RouteContext<"/api/projects/[id]/s
       if (img instanceof File && img.size) await saveAsset(id, "design.png", Buffer.from(await img.arrayBuffer()));
       if (json instanceof File && json.size) await saveAsset(id, "figma.json", Buffer.from(await json.arrayBuffer()));
       withChanges = form.get("withChanges") === "true";
+      refreshDesign = form.get("refreshDesign") === "true";
     }
     // Uploaded assets persist per project, so re-scans don't need a re-upload.
     const designImage = (await readAsset(id, "design.png")) ?? undefined;
@@ -28,6 +30,7 @@ export async function POST(req: Request, ctx: RouteContext<"/api/projects/[id]/s
       designImage,
       figmaJson: jsonBuf ? JSON.parse(jsonBuf.toString("utf8")) : undefined,
       withChanges,
+      refreshDesign,
     });
     return Response.json(scan);
   } catch (e) {

@@ -6,7 +6,7 @@ import { changesToCss, computeGaps } from "./diff";
 import { extractRootFromJson, fetchFigmaFrame, figmaToDesignNodes } from "./figma";
 import { matchNodes } from "./match";
 import { pixelDiff, pngSize } from "./pixel";
-import { newId, saveScan, saveScanFile, updateProject } from "./store";
+import { newId, saveAsset, saveScan, saveScanFile, updateProject } from "./store";
 import type { DesignNode, Project, Scan } from "./types";
 
 export interface ScanInput {
@@ -17,9 +17,11 @@ export interface ScanInput {
   figmaJson?: unknown;
   /** Capture with the current change set applied (verifies fixes). */
   withChanges?: boolean;
+  /** Figma projects: ignore the cached design and fetch it again from the API. */
+  refreshDesign?: boolean;
 }
 
-export async function runScan({ project, designImage, figmaJson, withChanges }: ScanInput): Promise<Scan> {
+export async function runScan({ project, designImage, figmaJson, withChanges, refreshDesign }: ScanInput): Promise<Scan> {
   const warnings: string[] = [];
   let designNodes: DesignNode[];
   let designPng: Buffer;
@@ -28,7 +30,19 @@ export async function runScan({ project, designImage, figmaJson, withChanges }: 
   // ---- 1. Target design ----
   if (project.designSource === "figma") {
     if (!project.figma) throw new Error("Project has no Figma link.");
-    const { root, png } = await fetchFigmaFrame(project.figma);
+    let root, png: Buffer;
+    if (figmaJson && designImage && !refreshDesign) {
+      // Cached (or plugin-exported) copy — saves the very limited Figma API quota.
+      root = extractRootFromJson(figmaJson);
+      png = designImage;
+      warnings.push("Using the cached Figma design. Use “Refresh from Figma” after the design changes.");
+    } else {
+      const fetched = await fetchFigmaFrame(project.figma);
+      root = fetched.root;
+      png = fetched.png;
+      await saveAsset(project.id, "figma.json", Buffer.from(JSON.stringify({ nodes: { [fetched.nodeId]: { document: root } } })));
+      await saveAsset(project.id, "design.png", png);
+    }
     const parsed = figmaToDesignNodes(root);
     designNodes = parsed.nodes;
     designPng = png;

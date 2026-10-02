@@ -1,5 +1,5 @@
 {
-  "name": "DesignSync — Lumen demo design",
+  "name": "DesignSync",
   "id": "designsync-lumen-demo",
   "api": "1.0.0",
   "main": "code.js",
@@ -11,5 +11,15 @@
     "allowedDomains": [
       "none"
     ]
-  }
+  },
+  "menu": [
+    {
+      "name": "Export selected frame for DesignSync",
+      "command": "export"
+    },
+    {
+      "name": "Create Lumen demo design",
+      "command": "create"
+    }
+  ]
 }

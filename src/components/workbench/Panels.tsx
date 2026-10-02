@@ -71,18 +71,31 @@ export function ChangeList({ project, changes, canUndo, canRedo, onUndo, onRedo,
 // ---------------------------------------------------------------------------
 // Design upload (image / Figma export sources)
 // ---------------------------------------------------------------------------
-export function UploadDialog({ project, onClose, onSubmit }: {
-  project: Project; onClose: () => void; onSubmit: (form: FormData) => void;
+export function UploadDialog({ project, onClose, onSubmit, onRefresh }: {
+  project: Project; onClose: () => void; onSubmit: (form: FormData) => void; onRefresh: () => void;
 }) {
   const [png, setPng] = useState<File | null>(null);
   const [json, setJson] = useState<File | null>(null);
-  const needsJson = project.designSource === "figma-json";
+  const isFigma = project.designSource === "figma";
+  const needsJson = project.designSource === "figma-json" || isFigma;
   const ok = png && (!needsJson || json);
   return (
     <Modal title="Upload the target design" onClose={onClose}>
       <div className="p-5 space-y-3">
+        {isFigma && (
+          <div className="rounded-lg border border-line bg-bg p-3 text-xs text-muted leading-relaxed space-y-2">
+            <div>
+              The design is fetched from the Figma API once and cached. Free Figma plans allow only a few API reads per month,
+              so you can also export the frame with the DesignSync Figma plugin
+              (<i>Plugins → Development → DesignSync → Export selected frame</i>) and upload it below.
+            </div>
+            <Button size="sm" onClick={onRefresh}>Refresh from Figma API</Button>
+          </div>
+        )}
         <p className="text-xs text-muted leading-relaxed">
-          {needsJson
+          {isFigma
+            ? "Upload the two files the plugin downloaded (.figma.json and .png)."
+            : needsJson
             ? "Export the frame JSON (GET /v1/files/:key/nodes?ids=<frame>) and the frame as PNG at 1x."
             : "Upload a full-page PNG of the design exported at 1x (same width as the desktop layout). Claude Vision will extract the layers."}
         </p>
