@@ -77,6 +77,11 @@ export const EDITOR_JS = String.raw`
   var info = function (el) {
     var cs = getComputedStyle(el), r = el.getBoundingClientRect(), styles = {};
     PROPS.forEach(function (p) { styles[p] = cs.getPropertyValue(p); });
+    // Resolve keywords to pixels so they can be compared with design values.
+    if (styles['line-height'] === 'normal') styles['line-height'] = Math.round(parseFloat(cs.fontSize) * 1.2) + 'px';
+    if (styles['letter-spacing'] === 'normal') styles['letter-spacing'] = '0px';
+    if (styles['gap'] === 'normal') styles['gap'] = '0px';
+    if (styles['translate'] === 'none') styles['translate'] = '0px 0px';
     return {
       selector: dsSelector(el), name: name(el), tag: el.tagName.toLowerCase(),
       text: (el.innerText || '').trim().slice(0, 120),
@@ -229,9 +234,15 @@ export const EDITOR_JS = String.raw`
   }, true);
 
   // Block the site's own click handlers / navigation while editing.
-  ['click', 'dblclick', 'submit', 'pointerdown', 'pointerup'].forEach(function (t) {
+  ['click', 'dblclick', 'submit', 'auxclick'].forEach(function (t) {
     document.addEventListener(t, function (e) {
       if (enabled && !isOverlay(e.target)) { e.preventDefault(); e.stopPropagation(); }
+    }, true);
+  });
+  // Pointer events: stop the site's handlers, but don't preventDefault (that would cancel mouse events).
+  ['pointerdown', 'pointerup', 'touchstart'].forEach(function (t) {
+    document.addEventListener(t, function (e) {
+      if (enabled && !isOverlay(e.target)) e.stopPropagation();
     }, true);
   });
 

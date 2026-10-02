@@ -43,6 +43,7 @@ function designValue(prop: string, nodes: DesignNode[]): string | undefined {
 const normalize = (prop: string, v: string) => {
   if (!v) return "";
   if (prop.includes("color")) return cssToHex(v).toLowerCase();
+  if (prop === "font-family") return v.split(",")[0].replace(/["']/g, "").trim().toLowerCase();
   const n = parseFloat(v);
   if (!isNaN(n) && /px$|^\d/.test(v.trim())) return String(Math.round(n * 10) / 10);
   return v.trim().toLowerCase();
