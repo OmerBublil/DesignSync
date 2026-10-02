@@ -6,7 +6,7 @@ if ! command -v npm >/dev/null; then
   echo "Node.js is not installed. Get it from https://nodejs.org and run this again."
   read -r -p "Press Enter to close"; exit 1
 fi
-[ -d node_modules ] || npm install
+echo "Installing / updating dependencies..."; npm install --no-audit --no-fund --loglevel=error
 echo "Checking the headless browser (first run downloads it)..."
 npx playwright install chromium
 echo
