@@ -32,6 +32,8 @@ as a GitHub pull request.
 
 ## Architecture
 
+![DesignSync architecture](docs/architecture.png)
+
 ```mermaid
 flowchart LR
   subgraph Browser["Workbench (Next.js / React)"]
