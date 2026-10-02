@@ -417,8 +417,10 @@ export async function runAgent(
   ctx: AgentContext,
   history: { role: "user" | "assistant"; content: string }[],
   userMessage: string,
-  selectedSelector?: string
+  selectedSelector?: string,
+  opts: { maxSteps?: number; onTool?: (name: string, input: Record<string, unknown>) => void } = {}
 ): Promise<AgentResult> {
+  const maxSteps = opts.maxSteps ?? 10;
   const result: AgentResult = { reply: "", changes: [], gapUpdates: [], toolLog: [] };
   const scan = ctx.scan;
   const currentChanges = ctx.project.changes
@@ -444,7 +446,7 @@ Current change set (already applied):\n${currentChanges || "(empty)"}`;
     { role: "user", content: userMessage },
   ];
 
-  for (let step = 0; step < 10; step++) {
+  for (let step = 0; step < maxSteps; step++) {
     const res = await anthropic().messages.create({
       model: config.anthropicModel(),
       max_tokens: 4000,
@@ -461,6 +463,7 @@ Current change set (already applied):\n${currentChanges || "(empty)"}`;
     }
     const toolResults: Anthropic.ToolResultBlockParam[] = toolUses.map((t) => {
       result.toolLog.push(t.name);
+      opts.onTool?.(t.name, (t.input ?? {}) as Record<string, unknown>);
       let out: unknown;
       try {
         out = runAgentTool(t.name, (t.input ?? {}) as Record<string, unknown>, ctx, result);
@@ -470,7 +473,7 @@ Current change set (already applied):\n${currentChanges || "(empty)"}`;
       return { type: "tool_result", tool_use_id: t.id, content: typeof out === "string" ? out : JSON.stringify(out) };
     });
     messages.push({ role: "user", content: toolResults });
-    if (step === 9) result.reply = text || "I applied the changes above.";
+    if (step === maxSteps - 1) result.reply = text || "I applied the changes above.";
   }
   return result;
 }

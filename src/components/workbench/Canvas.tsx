@@ -1,7 +1,8 @@
 "use client";
 import { useEffect, useLayoutEffect, useRef, useState, type RefObject } from "react";
 import { scanImage } from "@/lib/client";
-import type { Box, Gap, Scan } from "@/lib/types";
+import { gapBoxes } from "@/lib/gapbox";
+import type { Gap, Scan } from "@/lib/types";
 import { cx } from "../ui";
 
 function useSize<T extends HTMLElement>(): [RefObject<T | null>, { width: number; height: number }] {
@@ -61,12 +62,6 @@ export function EditorCanvas({
       </div>
     </div>
   );
-}
-
-function gapBoxes(scan: Scan, g: Gap): { design?: Box; live?: Box } {
-  const dn = g.designNodeId ? scan.designNodes.find((n) => n.id === g.designNodeId) : undefined;
-  const d = g.domNodeId ? scan.domNodes.find((n) => n.id === g.domNodeId) : undefined;
-  return { design: dn?.box, live: d ? (dn?.type === "TEXT" ? d.textBox ?? d.box : d.box) : undefined };
 }
 
 const sevStroke = { high: "#fb7185", medium: "#fbbf24", low: "#38bdf8" };
