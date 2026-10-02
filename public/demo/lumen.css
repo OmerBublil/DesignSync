@@ -1,3 +1,8 @@
+/* Inter is bundled locally so the demo renders identically everywhere (and matches Figma's Inter). */
+@font-face { font-family: Inter; font-style: normal; font-weight: 400; font-display: block; src: url(./fonts/inter-latin-400-normal.woff2) format('woff2'); }
+@font-face { font-family: Inter; font-style: normal; font-weight: 600; font-display: block; src: url(./fonts/inter-latin-600-normal.woff2) format('woff2'); }
+@font-face { font-family: Inter; font-style: normal; font-weight: 700; font-display: block; src: url(./fonts/inter-latin-700-normal.woff2) format('woff2'); }
+@font-face { font-family: Inter; font-style: normal; font-weight: 800; font-display: block; src: url(./fonts/inter-latin-800-normal.woff2) format('woff2'); }
 * { box-sizing: border-box; margin: 0; }
 body { font-family: Inter, "Helvetica Neue", Arial, sans-serif; color: var(--ink); background: #ffffff; }
 a { text-decoration: none; color: inherit; }

@@ -103,9 +103,9 @@
         "name": "nav.nav-links",
         "type": "FRAME",
         "absoluteBoundingBox": {
-         "x": 552.375,
+         "x": 552.40625,
          "y": 33,
-         "width": 314.140625,
+         "width": 314.0625,
          "height": 19
         },
         "fills": [],
@@ -118,7 +118,7 @@
           "name": "a",
           "type": "FRAME",
           "absoluteBoundingBox": {
-           "x": 552.375,
+           "x": 552.40625,
            "y": 33,
            "width": 55.515625,
            "height": 19
@@ -134,13 +134,13 @@
             "type": "TEXT",
             "characters": "Product",
             "absoluteBoundingBox": {
-             "x": 552.375,
+             "x": 552.40625,
              "y": 33,
              "width": 55.515625,
              "height": 19
             },
             "absoluteRenderBounds": {
-             "x": 552.375,
+             "x": 552.40625,
              "y": 33,
              "width": 55.515625,
              "height": 19
@@ -173,9 +173,9 @@
           "name": "a",
           "type": "FRAME",
           "absoluteBoundingBox": {
-           "x": 639.890625,
+           "x": 639.921875,
            "y": 33,
-           "width": 49.359375,
+           "width": 49.28125,
            "height": 19
           },
           "fills": [],
@@ -189,15 +189,15 @@
             "type": "TEXT",
             "characters": "Pricing",
             "absoluteBoundingBox": {
-             "x": 639.890625,
+             "x": 639.921875,
              "y": 33,
-             "width": 49.359375,
+             "width": 49.28125,
              "height": 19
             },
             "absoluteRenderBounds": {
-             "x": 639.890625,
+             "x": 639.921875,
              "y": 33,
-             "width": 49.359375,
+             "width": 49.28125,
              "height": 19
             },
             "fills": [
@@ -228,7 +228,7 @@
           "name": "a",
           "type": "FRAME",
           "absoluteBoundingBox": {
-           "x": 721.25,
+           "x": 721.203125,
            "y": 33,
            "width": 76.953125,
            "height": 19
@@ -244,13 +244,13 @@
             "type": "TEXT",
             "characters": "Customers",
             "absoluteBoundingBox": {
-             "x": 721.25,
+             "x": 721.203125,
              "y": 33,
              "width": 76.953125,
              "height": 19
             },
             "absoluteRenderBounds": {
-             "x": 721.25,
+             "x": 721.203125,
              "y": 33,
              "width": 76.953125,
              "height": 19
@@ -283,7 +283,7 @@
           "name": "a",
           "type": "FRAME",
           "absoluteBoundingBox": {
-           "x": 830.203125,
+           "x": 830.15625,
            "y": 33,
            "width": 36.3125,
            "height": 19
@@ -299,13 +299,13 @@
             "type": "TEXT",
             "characters": "Docs",
             "absoluteBoundingBox": {
-             "x": 830.203125,
+             "x": 830.15625,
              "y": 33,
              "width": 36.3125,
              "height": 19
             },
             "absoluteRenderBounds": {
-             "x": 830.203125,
+             "x": 830.15625,
              "y": 33,
              "width": 36.3125,
              "height": 19
@@ -346,7 +346,7 @@
         "name": "a.btn",
         "type": "FRAME",
         "absoluteBoundingBox": {
-         "x": 1280.875,
+         "x": 1280.859375,
          "y": 20,
          "width": 95.125,
          "height": 45
@@ -373,13 +373,13 @@
           "type": "TEXT",
           "characters": "Sign in",
           "absoluteBoundingBox": {
-           "x": 1303.875,
+           "x": 1303.859375,
            "y": 33,
            "width": 49.125,
            "height": 19
           },
           "absoluteRenderBounds": {
-           "x": 1303.875,
+           "x": 1303.859375,
            "y": 33,
            "width": 49.125,
            "height": 19
@@ -638,9 +638,9 @@
           "name": "a.btn",
           "type": "FRAME",
           "absoluteBoundingBox": {
-           "x": 573.1875,
+           "x": 573.203125,
            "y": 478,
-           "width": 143.875,
+           "width": 143.828125,
            "height": 43
           },
           "fills": [
@@ -665,15 +665,15 @@
             "type": "TEXT",
             "characters": "Start free trial",
             "absoluteBoundingBox": {
-             "x": 595.1875,
+             "x": 595.203125,
              "y": 490,
-             "width": 99.875,
+             "width": 99.828125,
              "height": 19
             },
             "absoluteRenderBounds": {
-             "x": 595.1875,
+             "x": 595.203125,
              "y": 490,
-             "width": 99.875,
+             "width": 99.828125,
              "height": 19
             },
             "fills": [
@@ -710,7 +710,7 @@
           "name": "a.btn",
           "type": "FRAME",
           "absoluteBoundingBox": {
-           "x": 729.0625,
+           "x": 729.03125,
            "y": 478,
            "width": 137.75,
            "height": 43
@@ -737,13 +737,13 @@
             "type": "TEXT",
             "characters": "Book a demo",
             "absoluteBoundingBox": {
-             "x": 751.0625,
+             "x": 751.03125,
              "y": 490,
              "width": 93.75,
              "height": 19
             },
             "absoluteRenderBounds": {
-             "x": 751.0625,
+             "x": 751.03125,
              "y": 490,
              "width": 93.75,
              "height": 19
@@ -1132,13 +1132,13 @@
             "absoluteBoundingBox": {
              "x": 542.328125,
              "y": 732,
-             "width": 340.25,
+             "width": 340.15625,
              "height": 43
             },
             "absoluteRenderBounds": {
              "x": 542.328125,
              "y": 732,
-             "width": 340.25,
+             "width": 340.15625,
              "height": 43
             },
             "fills": [

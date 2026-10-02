@@ -8,7 +8,8 @@
     "start": "next start",
     "lint": "eslint",
     "demo:design": "node scripts/make-demo-design.mjs",
-    "engine:check": "tsx scripts/engine-check.ts"
+    "engine:check": "tsx scripts/engine-check.ts",
+    "figma:plugin": "node scripts/make-figma-plugin.mjs"
   },
   "dependencies": {
     "@anthropic-ai/sdk": "^0.131.0",

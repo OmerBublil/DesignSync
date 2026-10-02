@@ -111,8 +111,22 @@ Click **Try the demo** on the home page. It scans the bundled *Lumen* landing pa
 Without an Anthropic key, the engine, visual editor, inspector, overlay, export and verify features still work. AI features
 need the key.
 
+### Test against a real Figma file
+The repo ships a Figma plugin that recreates the demo design as real Figma layers (frames, auto-layout padding, Inter text):
+
+1. In the **Figma desktop app**, open a new design file.
+2. Go to **Plugins → Development → Import plugin from manifest…** and pick `figma-plugin/manifest.json`.
+3. Run **Plugins → Development → DesignSync — Lumen demo design**. A frame named *Desktop — Lumen landing* appears.
+4. Right-click the frame, then **Copy/Paste as → Copy link to selection**.
+5. In DesignSync, create a **New project** with:
+   - **Site URL:** `http://localhost:3000/demo/index.html`
+   - **Target design:** Figma link (paste the link from step 4)
+
+   You need `FIGMA_TOKEN` in `.env.local` for this.
+
 ### Scripts
 ```bash
 npm run demo:design   # regenerate the demo's design export from public/demo/target.html
 npm run engine:check  # run the full matching + gap pipeline on the demo in the terminal
+npm run figma:plugin  # regenerate the Figma plugin from the demo design export
 ```
