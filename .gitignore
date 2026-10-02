@@ -42,3 +42,4 @@ next-env.d.ts
 
 # DesignSync runtime data
 /data
+!.env.example

@@ -109,20 +109,6 @@ export function computeGaps(design: DesignNode[], dom: DomNode[], matches: Match
   };
 
   for (const m of matches) {
-    const dn = designById.get(m.designId), d = domById.get(m.domId);
-    if (dn && d) offsets.set(dn.id, positionDelta(dn, d));
-  }
-  const inheritedOffset = (dn: DesignNode) => {
-    let p = dn.parentId ? designById.get(dn.parentId) : undefined;
-    while (p) {
-      const o = offsets.get(p.id);
-      if (o) return o;
-      p = p.parentId ? designById.get(p.parentId) : undefined;
-    }
-    return { dx: 0, dy: 0 };
-  };
-
-  for (const m of matches) {
     const dn = designById.get(m.designId);
     const d = domById.get(m.domId);
     if (!dn || !d) continue;
@@ -313,18 +299,4 @@ export function computeGaps(design: DesignNode[], dom: DomNode[], matches: Match
   return gaps.sort((a, b) => severityRank[a.severity] - severityRank[b.severity] || (b.delta ?? 0) - (a.delta ?? 0));
 }
 
-/** Turns a list of changes into a CSS stylesheet (used for export & live preview). */
-export function changesToCss(changes: { selector: string; property: string; value: string }[]): string {
-  const bySelector = new Map<string, Map<string, string>>();
-  for (const c of changes) {
-    if (!bySelector.has(c.selector)) bySelector.set(c.selector, new Map());
-    bySelector.get(c.selector)!.set(c.property, c.value);
-  }
-  let css = "";
-  bySelector.forEach((props, sel) => {
-    css += `${sel} {\n`;
-    props.forEach((v, p) => (css += `  ${p}: ${v} !important;\n`));
-    css += `}\n`;
-  });
-  return css;
-}
+export { changesToCss } from "./css";

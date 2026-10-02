@@ -1,26 +1,42 @@
 @import "tailwindcss";
 
-:root {
-  --background: #ffffff;
-  --foreground: #171717;
-}
-
 @theme inline {
-  --color-background: var(--background);
-  --color-foreground: var(--foreground);
-  --font-sans: var(--font-geist-sans);
-  --font-mono: var(--font-geist-mono);
+  --color-bg: #0a0a0f;
+  --color-panel: #111118;
+  --color-panel-2: #171720;
+  --color-line: #24242f;
+  --color-ink: #ececf3;
+  --color-muted: #8b8ba1;
+  --color-accent: #8b5cf6;
+  --color-accent-strong: #7c3aed;
+  --font-sans: var(--font-geist-sans), ui-sans-serif, system-ui, sans-serif;
+  --font-mono: var(--font-geist-mono), ui-monospace, SFMono-Regular, Menlo, monospace;
 }
 
-@media (prefers-color-scheme: dark) {
-  :root {
-    --background: #0a0a0a;
-    --foreground: #ededed;
-  }
-}
-
+html, body { height: 100%; }
 body {
-  background: var(--background);
-  color: var(--foreground);
-  font-family: Arial, Helvetica, sans-serif;
+  background: var(--color-bg);
+  color: var(--color-ink);
+  font-family: var(--font-geist-sans), ui-sans-serif, system-ui, sans-serif;
 }
+
+/* Thin scrollbars for the dense workbench panels */
+.scroll-thin { scrollbar-width: thin; scrollbar-color: #2e2e3a transparent; }
+
+.checker {
+  background-color: #1a1a22;
+  background-image:
+    linear-gradient(45deg, #20202a 25%, transparent 25%),
+    linear-gradient(-45deg, #20202a 25%, transparent 25%),
+    linear-gradient(45deg, transparent 75%, #20202a 75%),
+    linear-gradient(-45deg, transparent 75%, #20202a 75%);
+  background-size: 20px 20px;
+  background-position: 0 0, 0 10px, 10px -10px, -10px 0;
+}
+
+@keyframes ds-pulse { 0%,100% { opacity: .35 } 50% { opacity: 1 } }
+.ds-pulse { animation: ds-pulse 1.4s ease-in-out infinite; }
+
+.prose-chat p { margin: .35rem 0; }
+.prose-chat ul { list-style: disc; padding-left: 1.1rem; margin: .35rem 0; }
+.prose-chat code { font-family: var(--font-geist-mono); font-size: .8em; background: #ffffff12; padding: 1px 4px; border-radius: 4px; }
