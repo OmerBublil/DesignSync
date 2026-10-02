@@ -30,17 +30,34 @@ async function structured<T>(opts: {
   tool: Anthropic.Tool;
   maxTokens?: number;
 }): Promise<T> {
-  const res = await anthropic().messages.create({
-    model: config.anthropicModel(),
-    max_tokens: opts.maxTokens ?? 8000,
-    system: opts.system,
-    tools: [opts.tool],
-    tool_choice: { type: "tool", name: opts.tool.name },
-    messages: [{ role: "user", content: opts.content }],
-  });
-  const block = res.content.find((b): b is Anthropic.ToolUseBlock => b.type === "tool_use");
-  if (!block) throw new Error("Claude did not return structured output");
-  return block.input as T;
+  // Some models don't accept a forced tool_choice, so we ask for the tool call
+  // explicitly, accept JSON in plain text as a fallback, and retry once.
+  const system = `${opts.system}\n\nRespond ONLY by calling the \`${opts.tool.name}\` tool exactly once with the complete result.`;
+  const messages: Anthropic.MessageParam[] = [{ role: "user", content: opts.content }];
+  for (let attempt = 0; attempt < 2; attempt++) {
+    const res = await anthropic().messages.create({
+      model: config.anthropicModel(),
+      max_tokens: opts.maxTokens ?? 8000,
+      system,
+      tools: [opts.tool],
+      tool_choice: { type: "auto" },
+      messages,
+    });
+    const block = res.content.find((b): b is Anthropic.ToolUseBlock => b.type === "tool_use" && b.name === opts.tool.name);
+    if (block) return block.input as T;
+    const text = res.content.filter((b): b is Anthropic.TextBlock => b.type === "text").map((b) => b.text).join("\n");
+    const json = text.slice(text.indexOf("{"), text.lastIndexOf("}") + 1);
+    if (json) {
+      try {
+        return JSON.parse(json) as T;
+      } catch {
+        /* fall through to retry */
+      }
+    }
+    messages.push({ role: "assistant", content: res.content });
+    messages.push({ role: "user", content: `Now call the ${opts.tool.name} tool with the result.` });
+  }
+  throw new Error("Claude did not return structured output");
 }
 
 export const DESIGN_EXPERT = `You are DesignSync, a senior design-QA engineer and front-end expert.
