@@ -2,6 +2,7 @@ import { z } from "zod";
 import { runAgent } from "@/lib/claude";
 import { jsonError, notFound } from "@/lib/http";
 import { getChat, getProject, getScan, saveChat, saveScan, updateProject, upsertChanges } from "@/lib/store";
+import { refreshScanSummary } from "@/lib/scan";
 import type { ChatMessage } from "@/lib/types";
 
 export const maxDuration = 300;
@@ -17,15 +18,20 @@ export async function DELETE(_req: Request, ctx: RouteContext<"/api/projects/[id
   return new Response(null, { status: 204 });
 }
 
-const Body = z.object({ message: z.string().min(1).max(4000), selectedSelector: z.string().optional() });
+const Body = z.object({
+  message: z.string().min(1).max(4000),
+  selectedSelector: z.string().optional(),
+  scanId: z.string().optional(),
+});
 
 export async function POST(req: Request, ctx: RouteContext<"/api/projects/[id]/chat">) {
   try {
     const { id } = await ctx.params;
-    const { message, selectedSelector } = Body.parse(await req.json());
+    const { message, selectedSelector, scanId } = Body.parse(await req.json());
     const project = await getProject(id);
     if (!project) return notFound();
-    const scan = project.lastScanId ? await getScan(project.lastScanId) : null;
+    const sid = scanId ?? project.lastScanId;
+    const scan = sid ? await getScan(sid) : null;
     const history = await getChat(id);
 
     const result = await runAgent(
@@ -41,6 +47,7 @@ export async function POST(req: Request, ctx: RouteContext<"/api/projects/[id]/c
         const g = scan.gaps.find((g) => g.id === u.gapId);
         if (g) g.status = u.status;
       }
+      await refreshScanSummary(scan);
       await saveScan(scan);
     }
     const now = new Date().toISOString();

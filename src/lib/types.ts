@@ -110,6 +110,8 @@ export interface Change {
   previous?: string;
   source: "visual" | "ai" | "gap" | "manual";
   gapId?: string;
+  /** Optional media query condition, e.g. "(max-width: 612px)", when scoped to one breakpoint. */
+  media?: string;
   createdAt: string;
 }
 
@@ -127,6 +129,27 @@ export interface RepoRef {
 
 export type DesignSource = "figma" | "image" | "figma-json";
 
+/** A responsive breakpoint: one viewport width compared against one design frame. */
+export interface Breakpoint {
+  id: string; // "desktop" | "tablet" | "mobile" | custom
+  name: string;
+  width: number;
+  /** Figma frame for this breakpoint (Figma projects). Desktop falls back to project.figma. */
+  figmaNodeId?: string;
+}
+
+/** Lightweight record of a scan, kept on the project for history charts. */
+export interface ScanSummary {
+  scanId: string;
+  breakpointId: string;
+  createdAt: string;
+  score: number;
+  open: number;
+  total: number;
+  mismatchPercent: number;
+  withChanges: boolean;
+}
+
 export interface Project {
   id: string;
   name: string;
@@ -137,6 +160,9 @@ export interface Project {
   repo?: RepoRef;
   changes: Change[];
   lastScanId?: string;
+  breakpoints?: Breakpoint[];
+  lastScanByBreakpoint?: Record<string, string>;
+  scanHistory?: ScanSummary[];
   pullRequests: { url: string; number: number; createdAt: string }[];
   createdAt: string;
   updatedAt: string;
@@ -153,6 +179,10 @@ export interface Scan {
   projectId: string;
   createdAt: string;
   viewport: { width: number; height: number };
+  breakpointId: string;
+  /** Deterministic fidelity score (0-100) computed by the engine. */
+  score: number;
+  withChanges?: boolean;
   designSize: { width: number; height: number };
   siteSize: { width: number; height: number };
   designNodes: DesignNode[];

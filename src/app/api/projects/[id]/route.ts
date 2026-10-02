@@ -16,6 +16,19 @@ const PatchSchema = z.object({
   figmaUrl: z.string().optional(),
   repo: z.string().optional(),
   baseBranch: z.string().optional(),
+  breakpoints: z
+    .array(
+      z.object({
+        id: z.string().regex(/^[\w-]+$/),
+        name: z.string().min(1).max(30),
+        width: z.number().int().min(240).max(3840),
+        figmaUrl: z.string().optional(),
+        figmaNodeId: z.string().optional(),
+      })
+    )
+    .min(1)
+    .max(6)
+    .optional(),
 });
 
 export async function PATCH(req: Request, ctx: RouteContext<"/api/projects/[id]">) {
@@ -31,6 +44,17 @@ export async function PATCH(req: Request, ctx: RouteContext<"/api/projects/[id]"
         p.figma = ref;
       }
       if (body.repo !== undefined) p.repo = parseRepo(body.repo, body.baseBranch);
+      if (body.breakpoints) {
+        p.breakpoints = body.breakpoints.map((b) => {
+          let figmaNodeId = b.figmaNodeId;
+          if (b.figmaUrl?.trim()) {
+            const ref = parseFigmaUrl(b.figmaUrl);
+            if (!ref?.nodeId) throw new Error(`Invalid Figma frame link for ${b.name}`);
+            figmaNodeId = ref.nodeId;
+          }
+          return { id: b.id, name: b.name, width: b.width, figmaNodeId };
+        });
+      }
     });
     return Response.json(p);
   } catch (e) {

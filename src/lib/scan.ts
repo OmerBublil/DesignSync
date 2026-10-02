@@ -1,75 +1,85 @@
-// Orchestrates a full scan: design import → live capture → matching →
-// gap detection → pixel diff. AI review is a separate, optional step.
+// Orchestrates a full scan for one breakpoint: design import → live capture →
+// matching → gap detection → pixel diff → score. AI review is a separate step.
+import { assetName, findBreakpoint } from "./breakpoints";
 import { captureSite } from "./capture";
 import { extractDesignFromImage } from "./claude";
 import { changesToCss, computeGaps } from "./diff";
 import { extractRootFromJson, fetchFigmaFrame, figmaToDesignNodes } from "./figma";
 import { matchNodes } from "./match";
 import { pixelDiff, pngSize } from "./pixel";
-import { newId, saveAsset, saveScan, saveScanFile, updateProject } from "./store";
+import { fidelityScore } from "./score";
+import { newId, readAsset, saveAsset, saveScan, saveScanFile, updateProject } from "./store";
 import type { DesignNode, Project, Scan } from "./types";
 
 export interface ScanInput {
   project: Project;
-  /** Uploaded design PNG (image source, or companion of figma-json). */
-  designImage?: Buffer;
-  /** Uploaded Figma JSON (figma-json source). */
-  figmaJson?: unknown;
+  breakpointId?: string;
   /** Capture with the current change set applied (verifies fixes). */
   withChanges?: boolean;
   /** Figma projects: ignore the cached design and fetch it again from the API. */
   refreshDesign?: boolean;
 }
 
-export async function runScan({ project, designImage, figmaJson, withChanges, refreshDesign }: ScanInput): Promise<Scan> {
+export async function runScan({ project, breakpointId, withChanges, refreshDesign }: ScanInput): Promise<Scan> {
+  const bp = findBreakpoint(project, breakpointId);
   const warnings: string[] = [];
   let designNodes: DesignNode[];
   let designPng: Buffer;
   let designWidth: number, designHeight: number;
 
+  // Uploaded / cached design assets for this breakpoint.
+  const cachedPng = (await readAsset(project.id, assetName(bp.id, "design.png"))) ?? undefined;
+  const cachedJsonBuf = await readAsset(project.id, assetName(bp.id, "figma.json"));
+  const cachedJson = cachedJsonBuf ? JSON.parse(cachedJsonBuf.toString("utf8")) : undefined;
+
   // ---- 1. Target design ----
-  if (project.designSource === "figma") {
-    if (!project.figma) throw new Error("Project has no Figma link.");
+  if (project.designSource === "figma" || project.designSource === "figma-json") {
     let root, png: Buffer;
-    if (figmaJson && designImage && !refreshDesign) {
+    if (cachedJson && cachedPng && !(refreshDesign && project.designSource === "figma")) {
       // Cached (or plugin-exported) copy — saves the very limited Figma API quota.
-      root = extractRootFromJson(figmaJson);
-      png = designImage;
-      warnings.push("Using the cached Figma design. Use “Refresh from Figma” after the design changes.");
-    } else {
-      const fetched = await fetchFigmaFrame(project.figma);
+      root = extractRootFromJson(cachedJson);
+      png = cachedPng;
+      if (project.designSource === "figma") {
+        warnings.push("Using the cached Figma design. Use “Refresh from Figma” after the design changes.");
+      }
+    } else if (project.designSource === "figma") {
+      if (!project.figma) throw new Error("Project has no Figma link.");
+      const nodeId = bp.figmaNodeId || (bp.id === "desktop" ? project.figma.nodeId : "");
+      if (!nodeId && bp.id !== "desktop") {
+        throw new Error(`No Figma frame set for ${bp.name}. Add its frame link in Breakpoints, or upload a plugin export.`);
+      }
+      const fetched = await fetchFigmaFrame({ ...project.figma, nodeId });
       root = fetched.root;
       png = fetched.png;
-      await saveAsset(project.id, "figma.json", Buffer.from(JSON.stringify({ nodes: { [fetched.nodeId]: { document: root } } })));
-      await saveAsset(project.id, "design.png", png);
+      await saveAsset(project.id, assetName(bp.id, "figma.json"),
+        Buffer.from(JSON.stringify({ nodes: { [fetched.nodeId]: { document: root } } })));
+      await saveAsset(project.id, assetName(bp.id, "design.png"), png);
+    } else {
+      throw new Error(`Upload the Figma JSON export and the frame PNG for ${bp.name}.`);
     }
     const parsed = figmaToDesignNodes(root);
     designNodes = parsed.nodes;
     designPng = png;
     designWidth = parsed.width;
     designHeight = parsed.height;
-  } else if (project.designSource === "figma-json") {
-    if (!figmaJson || !designImage) throw new Error("Upload both the Figma JSON export and the frame PNG.");
-    const parsed = figmaToDesignNodes(extractRootFromJson(figmaJson));
-    designNodes = parsed.nodes;
-    designPng = designImage;
-    designWidth = parsed.width;
-    designHeight = parsed.height;
   } else {
-    if (!designImage) throw new Error("Upload a PNG of the target design.");
-    designPng = designImage;
-    const size = pngSize(designImage);
+    if (!cachedPng) throw new Error(`Upload a PNG of the ${bp.name} design.`);
+    designPng = cachedPng;
+    const size = pngSize(cachedPng);
     designWidth = size.width;
     designHeight = size.height;
-    designNodes = await extractDesignFromImage(designImage);
+    designNodes = await extractDesignFromImage(cachedPng);
     warnings.push("Design spec was extracted from an image by Claude — measurements are approximate.");
   }
 
   // The live page is rendered at the design's width so coordinates line up 1:1.
-  const viewport = { width: Math.round(designWidth) || project.viewport.width, height: project.viewport.height };
+  const viewport = { width: Math.round(designWidth) || bp.width, height: project.viewport.height };
   const pngDims = pngSize(designPng);
   if (Math.abs(pngDims.width - viewport.width) > 2) {
     warnings.push(`Design image is ${pngDims.width}px wide but the frame is ${viewport.width}px — export at 1x.`);
+  }
+  if (Math.abs(viewport.width - bp.width) > 2) {
+    warnings.push(`${bp.name} is set to ${bp.width}px but the design frame is ${viewport.width}px wide.`);
   }
 
   // ---- 2. Live site ----
@@ -90,6 +100,9 @@ export async function runScan({ project, designImage, figmaJson, withChanges, re
     projectId: project.id,
     createdAt: new Date().toISOString(),
     viewport,
+    breakpointId: bp.id,
+    score: fidelityScore(gaps, pix.percent),
+    withChanges: !!withChanges,
     designSize: { width: pngDims.width, height: pngDims.height },
     siteSize: pngSize(capture.screenshot),
     designNodes,
@@ -106,7 +119,28 @@ export async function runScan({ project, designImage, figmaJson, withChanges, re
   await saveScan(scan);
   await updateProject(project.id, (p) => {
     p.lastScanId = scan.id;
-    p.viewport = viewport;
+    p.lastScanByBreakpoint = { ...(p.lastScanByBreakpoint ?? {}), [bp.id]: scan.id };
+    if (bp.id === "desktop" || !p.breakpoints?.length) p.viewport = viewport;
+    p.scanHistory = [
+      ...(p.scanHistory ?? []),
+      {
+        scanId: scan.id, breakpointId: bp.id, createdAt: scan.createdAt, score: scan.score,
+        open: gaps.length, total: gaps.length, mismatchPercent: pix.percent, withChanges: !!withChanges,
+      },
+    ].slice(-100);
   });
   return scan;
+}
+
+/** Keeps the history entry of a scan in sync after gaps change status or Claude reviews it. */
+export async function refreshScanSummary(scan: Scan) {
+  scan.score = fidelityScore(scan.gaps, scan.mismatchPercent);
+  await updateProject(scan.projectId, (p) => {
+    const h = p.scanHistory?.find((x) => x.scanId === scan.id);
+    if (h) {
+      h.score = scan.score;
+      h.open = scan.gaps.filter((g) => g.status === "open").length;
+      h.total = scan.gaps.length;
+    }
+  });
 }

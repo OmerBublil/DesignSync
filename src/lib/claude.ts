@@ -6,6 +6,8 @@ import { cssToHex } from "./color";
 import { cropPng } from "./pixel";
 import { PNG } from "pngjs";
 import { newId } from "./store";
+import { findBreakpoint, getBreakpoints } from "./breakpoints";
+import { mediaFor } from "./css";
 import type { Change, DesignNode, DomNode, Gap, Project, Scan } from "./types";
 
 let client: Anthropic | null = null;
@@ -308,6 +310,11 @@ const AGENT_TOOLS: Anthropic.Tool[] = [
               property: { type: "string", description: "kebab-case CSS property" },
               value: { type: "string" },
               gapId: { type: "string", description: "Gap this change fixes, if any" },
+              scope: {
+                type: "string",
+                enum: ["all", "breakpoint"],
+                description: "all = every screen width (default). breakpoint = only the breakpoint being scanned (wrapped in a media query).",
+              },
             },
             required: ["selector", "property", "value"],
           },
@@ -330,6 +337,12 @@ const AGENT_TOOLS: Anthropic.Tool[] = [
 export interface AgentContext {
   project: Project;
   scan: Scan | null;
+}
+
+function breakpointContext(ctx: AgentContext) {
+  const all = getBreakpoints(ctx.project);
+  const bp = findBreakpoint(ctx.project, ctx.scan?.breakpointId);
+  return { all, bp, media: mediaFor(bp, all) };
 }
 
 export interface AgentResult {
@@ -374,10 +387,12 @@ function runAgentTool(name: string, input: Record<string, unknown>, ctx: AgentCo
         .map((n) => ({ id: n.id, name: n.name, type: n.type, text: n.text, box: n.box, style: n.style }));
     }
     case "apply_css": {
-      const list = (input.changes as { selector: string; property: string; value: string; gapId?: string }[]) ?? [];
+      const list = (input.changes as { selector: string; property: string; value: string; gapId?: string; scope?: string }[]) ?? [];
+      const { media } = breakpointContext(ctx);
       for (const c of list) {
         result.changes.push({
           id: newId(8), selector: c.selector, property: c.property, value: c.value, gapId: c.gapId,
+          media: c.scope === "breakpoint" ? media : undefined,
           source: "ai", createdAt: new Date().toISOString(),
         });
         if (c.gapId) result.gapUpdates.push({ gapId: c.gapId, status: "fixed" });
@@ -406,7 +421,9 @@ export async function runAgent(
 ): Promise<AgentResult> {
   const result: AgentResult = { reply: "", changes: [], gapUpdates: [], toolLog: [] };
   const scan = ctx.scan;
-  const currentChanges = ctx.project.changes.map((c) => `${c.selector} { ${c.property}: ${c.value} }`).join("\n");
+  const currentChanges = ctx.project.changes
+    .map((c) => `${c.media ? `@media ${c.media} ` : ""}${c.selector} { ${c.property}: ${c.value} }`)
+    .join("\n");
   const system = `${DESIGN_EXPERT}
 
 You are embedded in the DesignSync workbench, chatting with the developer of ${ctx.project.siteUrl}.
@@ -417,6 +434,8 @@ Rules:
 - Batch related changes in one apply_css call. Link changes to gapIds when they fix a gap.
 - Be concise in replies: what you changed and why, in short bullet points. Reply in the user's language.
 ${scan ? `Scan summary: ${scan.gaps.filter((g) => g.status === "open").length} open gaps, pixel mismatch ${scan.mismatchPercent}%.` : "No scan has been run yet."}
+Breakpoints: ${getBreakpoints(ctx.project).map((b) => `${b.name} ${b.width}px`).join(", ")}. You are looking at the ${breakpointContext(ctx).bp.name} scan.
+${getBreakpoints(ctx.project).length > 1 ? "When a fix only applies to this screen size (e.g. mobile font sizes), use scope \"breakpoint\" so other sizes are unaffected." : ""}
 ${selectedSelector ? `The user currently has this element selected in the visual editor: ${selectedSelector}` : ""}
 Current change set (already applied):\n${currentChanges || "(empty)"}`;
 

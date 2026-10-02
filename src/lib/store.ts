@@ -126,7 +126,9 @@ export async function readAsset(projectId: string, name: string): Promise<Buffer
 /** Adds changes to a project, replacing earlier values for the same selector+property. */
 export function upsertChanges(project: Project, changes: Project["changes"]) {
   for (const c of changes) {
-    const i = project.changes.findIndex((x) => x.selector === c.selector && x.property === c.property);
+    const i = project.changes.findIndex(
+      (x) => x.selector === c.selector && x.property === c.property && (x.media ?? "") === (c.media ?? "")
+    );
     if (i >= 0) project.changes[i] = { ...c, previous: project.changes[i].previous ?? project.changes[i].value };
     else project.changes.push(c);
   }

@@ -10,6 +10,7 @@ const ChangeSchema = z.object({
   previous: z.string().optional(),
   source: z.enum(["visual", "ai", "gap", "manual"]),
   gapId: z.string().optional(),
+  media: z.string().optional(),
   createdAt: z.string(),
 });
 

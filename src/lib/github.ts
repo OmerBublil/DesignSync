@@ -71,6 +71,7 @@ export async function createDesignFixPr(project: Project, scan: Scan | null, log
   };
   const changeList = project.changes.map((c) => ({
     selector: c.selector, property: c.property, value: c.value, previous: c.previous, element: ctxFor(c.selector),
+    media: c.media,
   }));
 
   const tools: Anthropic.Tool[] = [
@@ -172,6 +173,8 @@ idiomatically:
 - Plain CSS/SCSS/CSS modules: edit the existing rule for the element's classes. If several changes share the same value
   that comes from a variable/token (e.g. a brand color), update the token instead of each usage.
 - Tailwind: replace utility classes in the JSX/HTML (e.g. text-5xl → text-[56px], rounded-md → rounded-xl) or update tailwind config tokens.
+- Changes with a "media" field only apply inside that media query (one responsive breakpoint): put them in the matching
+  existing media query / responsive variant (e.g. Tailwind sm:/md: prefixes) instead of changing every screen size.
 - "translate" changes are visual nudges: convert them into the real cause (margin, padding, gap, alignment) when you can tell it,
   otherwise apply translate on the element's rule.
 - Never rewrite whole files; keep edits minimal. Do not touch lock files or build output.
@@ -228,7 +231,7 @@ idiomatically:
 
   const open = scan?.gaps.filter((g) => g.status === "open").length;
   const table = project.changes
-    .map((c) => `| \`${c.selector.length > 60 ? "…" + c.selector.slice(-60) : c.selector}\` | \`${c.property}\` | \`${c.previous ?? "—"}\` → \`${c.value}\` | ${c.source} |`)
+    .map((c) => `| \`${c.selector.length > 60 ? "…" + c.selector.slice(-60) : c.selector}\`${c.media ? ` <sub>@media ${c.media}</sub>` : ""} | \`${c.property}\` | \`${c.previous ?? "—"}\` → \`${c.value}\` | ${c.source} |`)
     .join("\n");
   const body = `## 🎨 Design fixes from DesignSync
 

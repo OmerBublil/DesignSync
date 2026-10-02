@@ -1,5 +1,6 @@
 import { reviewScan } from "@/lib/claude";
 import { jsonError, notFound } from "@/lib/http";
+import { refreshScanSummary } from "@/lib/scan";
 import { getScan, readScanFile, saveScan } from "@/lib/store";
 
 export const maxDuration = 300;
@@ -14,6 +15,7 @@ export async function POST(_req: Request, ctx: RouteContext<"/api/scans/[id]/rev
     const site = await readScanFile(id, "site.png");
     if (!design || !site) return notFound("Scan images missing");
     await reviewScan(scan, design, site);
+    await refreshScanSummary(scan);
     await saveScan(scan);
     return Response.json(scan);
   } catch (e) {

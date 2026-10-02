@@ -1,7 +1,9 @@
 // Creates a ready-to-scan demo project: the bundled "Lumen" landing page
-// (with deliberate design drift) against its offline Figma export.
+// (with deliberate design drift) against its offline Figma export, at three
+// responsive breakpoints.
 import { promises as fs } from "fs";
 import path from "path";
+import { PRESET_BREAKPOINTS, assetName } from "@/lib/breakpoints";
 import { jsonError } from "@/lib/http";
 import { newId, saveAsset, saveProject } from "@/lib/store";
 import type { Project } from "@/lib/types";
@@ -17,13 +19,16 @@ export async function POST(req: Request) {
       siteUrl: `${origin}/demo/index.html`,
       viewport: { width: 1440, height: 900 },
       designSource: "figma-json",
+      breakpoints: PRESET_BREAKPOINTS,
       changes: [],
       pullRequests: [],
       createdAt: now,
       updatedAt: now,
     };
-    await saveAsset(project.id, "design.png", await fs.readFile(path.join(dir, "lumen.png")));
-    await saveAsset(project.id, "figma.json", await fs.readFile(path.join(dir, "lumen.figma.json")));
+    for (const bp of PRESET_BREAKPOINTS) {
+      await saveAsset(project.id, assetName(bp.id, "design.png"), await fs.readFile(path.join(dir, `lumen-${bp.id}.png`)));
+      await saveAsset(project.id, assetName(bp.id, "figma.json"), await fs.readFile(path.join(dir, `lumen-${bp.id}.figma.json`)));
+    }
     await saveProject(project);
     return Response.json(project, { status: 201 });
   } catch (e) {
