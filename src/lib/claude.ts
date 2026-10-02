@@ -437,7 +437,7 @@ Rules:
 - Be concise in replies: what you changed and why, in short bullet points. Reply in the user's language.
 ${scan ? `Scan summary: ${scan.gaps.filter((g) => g.status === "open").length} open gaps, pixel mismatch ${scan.mismatchPercent}%.` : "No scan has been run yet."}
 Breakpoints: ${getBreakpoints(ctx.project).map((b) => `${b.name} ${b.width}px`).join(", ")}. You are looking at the ${breakpointContext(ctx).bp.name} scan.
-${getBreakpoints(ctx.project).length > 1 ? "When a fix only applies to this screen size (e.g. mobile font sizes), use scope \"breakpoint\" so other sizes are unaffected." : ""}
+${getBreakpoints(ctx.project).length > 1 ? "The site is responsive. Sizes, spacing, positions and font sizes measured here are only valid at this width: use scope \"breakpoint\" for them. Use scope \"all\" only for width-independent values (colors, font families, font weights, border radii, copy)." : ""}
 ${selectedSelector ? `The user currently has this element selected in the visual editor: ${selectedSelector}` : ""}
 Current change set (already applied):\n${currentChanges || "(empty)"}`;
 

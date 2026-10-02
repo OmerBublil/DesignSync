@@ -10,7 +10,7 @@ export interface ElementInfo {
   styles: Record<string, string>;
 }
 
-export type View = "editor" | "compare" | "diff";
+export type View = "editor" | "compare" | "slider" | "diff";
 
 /** Message posted to the editor running inside the iframe. */
 export type FrameMessage =

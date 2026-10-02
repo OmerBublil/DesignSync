@@ -6,21 +6,17 @@ import { config } from "./config";
 import { mediaFor, upsert, uid } from "./css";
 import { runScan } from "./scan";
 import { getProject, getScan, saveProject } from "./store";
+import type { AutofixEvent } from "./autofix-types";
 import type { Change, Scan } from "./types";
 
-export type AutofixEvent =
-  | { type: "phase"; phase: "baseline" | "ai" | "rules" | "verify"; message: string }
-  | { type: "tool"; name: string; detail?: string }
-  | { type: "baseline"; score: number; open: number; scanId: string }
-  | { type: "applied"; source: "ai" | "rules"; count: number; reply?: string }
-  | { type: "done"; before: { score: number; open: number; mismatch: number }; after: { score: number; open: number; mismatch: number }; scan: Scan; changes: Change[] }
-  | { type: "error"; error: string };
+export type { AutofixEvent };
 
 export async function autofix(projectId: string, breakpointId: string | undefined, emit: (e: AutofixEvent) => void) {
   let project = await getProject(projectId);
   if (!project) throw new Error("Project not found");
   const bp = findBreakpoint(project, breakpointId);
-  const media = bp.id === "desktop" ? undefined : mediaFor(bp, getBreakpoints(project));
+  // With several breakpoints, a fix measured at one width is scoped to that width.
+  const media = mediaFor(bp, getBreakpoints(project));
 
   // 1. Baseline — the latest scan for this breakpoint (scan first if there is none).
   emit({ type: "phase", phase: "baseline", message: `Measuring ${bp.name}…` });
@@ -52,7 +48,6 @@ export async function autofix(projectId: string, breakpointId: string | undefine
         },
       }
     );
-    if (media) for (const c of result.changes) c.media ??= media;
     changes = upsert(changes, result.changes);
     for (const u of result.gapUpdates) {
       const g = scan.gaps.find((x) => x.id === u.gapId);
@@ -61,29 +56,38 @@ export async function autofix(projectId: string, breakpointId: string | undefine
     emit({ type: "applied", source: "ai", count: result.changes.length, reply: result.reply });
   }
 
-  // 3. Engine suggestions for whatever is still open.
-  emit({ type: "phase", phase: "rules", message: "Applying the engine's precise fixes for the remaining gaps…" });
-  const now = new Date().toISOString();
-  const covered = (sel: string, prop: string) => changes.some((c) => c.selector === sel && c.property === prop);
-  const ruleChanges: Change[] = [];
-  for (const g of scan.gaps) {
-    if (g.status !== "open" || !g.selector) continue;
-    for (const s of g.suggestions) {
-      if (covered(g.selector, s.property)) continue;
-      ruleChanges.push({ id: uid(), selector: g.selector, property: s.property, value: s.value, previous: g.actual,
-        source: "gap", gapId: g.id, media, createdAt: now });
+  // 3. Engine suggestions for whatever is still open, then verify. A second round
+  //    catches gaps that only become measurable after the first fixes (e.g. elements
+  //    that now line up and get matched).
+  let verified: Scan = scan;
+  for (let round = 0; round < 2; round++) {
+    emit({ type: "phase", phase: "rules", message: round === 0
+      ? "Applying the engine's precise fixes for the remaining gaps…"
+      : "Second pass on gaps revealed by the first fixes…" });
+    const now = new Date().toISOString();
+    const covered = (sel: string, prop: string) =>
+      changes.some((c) => c.selector === sel && c.property === prop && (c.media ?? "") === (media ?? ""));
+    const ruleChanges: Change[] = [];
+    for (const g of verified.gaps) {
+      if (g.status !== "open" || !g.selector) continue;
+      for (const s of g.suggestions) {
+        if (covered(g.selector, s.property)) continue;
+        ruleChanges.push({ id: uid(), selector: g.selector, property: s.property, value: s.value, previous: g.actual,
+          source: "gap", gapId: g.id, media, createdAt: now });
+      }
     }
+    if (round > 0 && !ruleChanges.length) break;
+    changes = upsert(changes, ruleChanges);
+    emit({ type: "applied", source: "rules", count: ruleChanges.length });
+
+    project = (await getProject(projectId))!;
+    project.changes = changes;
+    await saveProject(project);
+
+    // 4. Verify by re-scanning with every change applied.
+    emit({ type: "phase", phase: "verify", message: "Re-scanning the page with the fixes applied…" });
+    verified = await runScan({ project, breakpointId: bp.id, withChanges: true });
   }
-  changes = upsert(changes, ruleChanges);
-  emit({ type: "applied", source: "rules", count: ruleChanges.length });
-
-  project = (await getProject(projectId))!;
-  project.changes = changes;
-  await saveProject(project);
-
-  // 4. Verify by re-scanning with every change applied.
-  emit({ type: "phase", phase: "verify", message: "Re-scanning the page with the fixes applied…" });
-  const verified = await runScan({ project, breakpointId: bp.id, withChanges: true });
   const after = { score: verified.score, open: verified.gaps.length, mismatch: verified.mismatchPercent };
   emit({ type: "done", before, after, scan: verified, changes });
 }

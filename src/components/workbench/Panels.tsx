@@ -71,8 +71,8 @@ export function ChangeList({ project, changes, canUndo, canRedo, onUndo, onRedo,
 // ---------------------------------------------------------------------------
 // Design upload (image / Figma export sources)
 // ---------------------------------------------------------------------------
-export function UploadDialog({ project, onClose, onSubmit, onRefresh }: {
-  project: Project; onClose: () => void; onSubmit: (form: FormData) => void; onRefresh: () => void;
+export function UploadDialog({ project, breakpointName, onClose, onSubmit, onRefresh }: {
+  project: Project; breakpointName?: string; onClose: () => void; onSubmit: (form: FormData) => void; onRefresh: () => void;
 }) {
   const [png, setPng] = useState<File | null>(null);
   const [json, setJson] = useState<File | null>(null);
@@ -80,7 +80,7 @@ export function UploadDialog({ project, onClose, onSubmit, onRefresh }: {
   const needsJson = project.designSource === "figma-json" || isFigma;
   const ok = png && (!needsJson || json);
   return (
-    <Modal title="Upload the target design" onClose={onClose}>
+    <Modal title={`Target design${breakpointName ? ` — ${breakpointName}` : ""}`} onClose={onClose}>
       <div className="p-5 space-y-3">
         {isFigma && (
           <div className="rounded-lg border border-line bg-bg p-3 text-xs text-muted leading-relaxed space-y-2">

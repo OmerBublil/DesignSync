@@ -142,3 +142,67 @@ export function DiffCanvas({ scan, gaps, activeId, onPick }: { scan: Scan; gaps:
     </div>
   );
 }
+
+export interface SliderSource { id: string; label: string; url: string }
+
+function Picker({ sources, value, onChange, side }: { sources: SliderSource[]; value?: string; onChange: (v: string) => void; side: string }) {
+  return (
+    <label className="flex items-center gap-1.5 text-[11px] text-muted">
+      {side}
+      <select value={value} onChange={(e) => onChange(e.target.value)}
+        className="h-7 rounded-md bg-panel-2 border border-line px-2 text-xs text-ink outline-none">
+        {sources.map((s) => <option key={s.id} value={s.id}>{s.label}</option>)}
+      </select>
+    </label>
+  );
+}
+
+/** Before/after comparison with a draggable divider. */
+export function SliderCanvas({ sources, viewportWidth }: { sources: SliderSource[]; viewportWidth: number }) {
+  const [ref, size] = useSize<HTMLDivElement>();
+  const [leftId, setLeftId] = useState(sources[0]?.id);
+  const [rightId, setRightId] = useState(sources[1]?.id ?? sources[0]?.id);
+  const [pos, setPos] = useState(50);
+  const dragging = useRef(false);
+  const left = sources.find((s) => s.id === leftId) ?? sources[0];
+  const right = sources.find((s) => s.id === rightId) ?? sources[1] ?? sources[0];
+  const w = Math.min(Math.max(200, size.width - 32), viewportWidth);
+
+  const move = (clientX: number, el: HTMLElement) => {
+    const r = el.getBoundingClientRect();
+    setPos(Math.max(0, Math.min(100, ((clientX - r.left) / r.width) * 100)));
+  };
+
+  return (
+    <div ref={ref} className="absolute inset-0 overflow-auto scroll-thin checker">
+      <div className="sticky top-0 z-20 flex items-center justify-center gap-4 py-2 bg-bg/80 backdrop-blur border-b border-line">
+        <Picker sources={sources} side="Left" value={left?.id} onChange={setLeftId} />
+        <span className="text-[11px] text-muted">drag the handle ↔</span>
+        <Picker sources={sources} side="Right" value={right?.id} onChange={setRightId} />
+      </div>
+      <div className="p-4 flex justify-center">
+        <div
+          className="relative select-none shadow-xl ring-1 ring-white/10 bg-white cursor-ew-resize"
+          style={{ width: w }}
+          onPointerDown={(e) => { dragging.current = true; (e.currentTarget as HTMLElement).setPointerCapture(e.pointerId); move(e.clientX, e.currentTarget); }}
+          onPointerMove={(e) => dragging.current && move(e.clientX, e.currentTarget)}
+          onPointerUp={() => (dragging.current = false)}
+        >
+          {/* eslint-disable-next-line @next/next/no-img-element */}
+          {left && <img src={left.url} alt={left.label} className="block w-full pointer-events-none" draggable={false} />}
+          {right && (
+            // eslint-disable-next-line @next/next/no-img-element
+            <img src={right.url} alt={right.label} draggable={false}
+              className="absolute left-0 top-0 w-full pointer-events-none"
+              style={{ clipPath: `inset(0 0 0 ${pos}%)` }} />
+          )}
+          <div className="absolute top-0 bottom-0 w-0.5 bg-violet-400 shadow-[0_0_0_1px_#0006]" style={{ left: `${pos}%` }}>
+            <div className="sticky top-1/2 -ml-[13px] size-7 rounded-full bg-violet-500 text-white grid place-items-center text-xs shadow-lg">↔</div>
+          </div>
+          <span className="absolute top-2 left-2 text-[10px] uppercase tracking-wider bg-black/70 text-white px-1.5 py-0.5 rounded">{left?.label}</span>
+          <span className="absolute top-2 right-2 text-[10px] uppercase tracking-wider bg-violet-600/90 text-white px-1.5 py-0.5 rounded">{right?.label}</span>
+        </div>
+      </div>
+    </div>
+  );
+}

@@ -3,13 +3,16 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
 import { useSearchParams } from "next/navigation";
 import {
-  ChevronLeft, Columns2, Eye, GitPullRequest, Hand, Layers, MousePointer2, RefreshCw, ScanSearch, Sparkles, SplitSquareHorizontal, Upload,
+  ChevronLeft, Columns2, Eye, FileText, GitPullRequest, Hand, Layers, MousePointer2, RefreshCw, ScanSearch, Settings2, Sparkles,
+  SplitSquareHorizontal, SquareSplitHorizontal, Upload,
 } from "lucide-react";
-import { api, scanImage, type Health } from "@/lib/client";
-import { changesToCss, uid, upsert } from "@/lib/css";
+import { getBreakpoints } from "@/lib/breakpoints";
+import { api, reportUrl, scanImage, type Health } from "@/lib/client";
+import { changesToCss, mediaFor, uid, upsert } from "@/lib/css";
 import type { Change, ChatMessage, Gap, Project, Scan } from "@/lib/types";
 import { Button, cx, Logo, Spinner } from "../ui";
-import { CompareCanvas, DiffCanvas, EditorCanvas, type OverlaySettings } from "./Canvas";
+import { CompareCanvas, DiffCanvas, EditorCanvas, SliderCanvas, type OverlaySettings, type SliderSource } from "./Canvas";
+import { AutofixDialog, BreakpointsDialog, breakpointIcon } from "./Dialogs";
 import ChatPanel from "./ChatPanel";
 import GapPanel from "./GapPanel";
 import Inspector from "./Inspector";
@@ -48,10 +51,29 @@ export default function Workbench({ projectId }: { projectId: string }) {
   const [sending, setSending] = useState(false);
   const [showUpload, setShowUpload] = useState(false);
   const [showPr, setShowPr] = useState(false);
+  const [showAutofix, setShowAutofix] = useState(false);
+  const [showBreakpoints, setShowBreakpoints] = useState(false);
+  const [bpId, setBpId] = useState("desktop");
+  const [scopeToBp, setScopeToBp] = useState(false);
 
   const iframeRef = useRef<HTMLIFrameElement>(null);
   const changesRef = useRef(changes);
   changesRef.current = changes;
+
+  const breakpoints = useMemo(() => (project ? getBreakpoints(project) : []), [project]);
+  const bp = breakpoints.find((b) => b.id === bpId) ?? breakpoints[0];
+  const currentMedia = bp ? mediaFor(bp, breakpoints) : undefined;
+  const editMedia = scopeToBp ? currentMedia : undefined;
+  const editMediaRef = useRef(editMedia);
+  editMediaRef.current = editMedia;
+  const history = useMemo(
+    () => (project?.scanHistory ?? []).filter((h) => h.breakpointId === bp?.id),
+    [project, bp]
+  );
+  const refreshProject = useCallback(async () => {
+    const fresh = await api.project(projectId);
+    setProject(fresh);
+  }, [projectId]);
 
   const notify = (msg: string) => {
     setToast(msg);
@@ -65,7 +87,11 @@ export default function Workbench({ projectId }: { projectId: string }) {
         const p = await api.project(projectId);
         setProject(p);
         setChanges(p.changes);
-        if (p.lastScanId) setScan(await api.getScan(p.lastScanId));
+        const first = getBreakpoints(p)[0];
+        setBpId(first.id);
+        setScopeToBp(getBreakpoints(p).length > 1);
+        const sid = p.lastScanByBreakpoint?.[first.id] ?? (first.id === "desktop" ? p.lastScanId : undefined);
+        if (sid) setScan(await api.getScan(sid));
         setChat(await api.chatHistory(projectId));
       } catch (e) {
         setError((e as Error).message);
@@ -99,7 +125,7 @@ export default function Workbench({ projectId }: { projectId: string }) {
     (selector: string, props: Record<string, string>, source: Change["source"], gapId?: string) => {
       const now = new Date().toISOString();
       commit(upsert(changesRef.current, Object.entries(props).map(([property, value]) => ({
-        id: uid(), selector, property, value, source, gapId, createdAt: now,
+        id: uid(), selector, property, value, source, gapId, media: editMediaRef.current, createdAt: now,
       }))));
     },
     [commit]
@@ -170,9 +196,10 @@ export default function Workbench({ projectId }: { projectId: string }) {
     try {
       const f = form ?? new FormData();
       if (withChanges) f.set("withChanges", "true");
+      f.set("breakpointId", bpId);
       const s = await api.scan(project.id, f);
       setScan(s);
-      setProject((p) => (p ? { ...p, lastScanId: s.id, viewport: s.viewport } : p));
+      await refreshProject();
       setLeftTab("gaps");
       notify(`Scan complete — ${s.gaps.length} gaps found`);
     } catch (e) {
@@ -183,7 +210,19 @@ export default function Workbench({ projectId }: { projectId: string }) {
       clearInterval(timer);
       setScanning(false);
     }
-  }, [project]);
+  }, [project, bpId, refreshProject]);
+
+  const switchBreakpoint = async (id: string) => {
+    if (!project || id === bpId) return;
+    setBpId(id);
+    setScopeToBp(breakpoints.length > 1);
+    setSelected(null);
+    setActiveGap(null);
+    const sid = project.lastScanByBreakpoint?.[id] ?? (id === "desktop" ? project.lastScanId : undefined);
+    setScan(sid ? await api.getScan(sid).catch(() => null) : null);
+  };
+
+  const pickScan = async (scanId: string) => setScan(await api.getScan(scanId));
 
   const autoScanned = useRef(false);
   useEffect(() => {
@@ -198,6 +237,7 @@ export default function Workbench({ projectId }: { projectId: string }) {
     setReviewing(true);
     try {
       setScan(await api.review(scan.id));
+      await refreshProject();
       notify("Claude finished the review");
     } catch (e) {
       notify((e as Error).message);
@@ -211,7 +251,7 @@ export default function Workbench({ projectId }: { projectId: string }) {
     if (!scan) return;
     const ids = gaps.map((g) => g.id);
     setScan({ ...scan, gaps: scan.gaps.map((g) => (ids.includes(g.id) ? { ...g, status } : g)) });
-    await api.setGapStatus(scan.id, ids, status).catch(() => notify("Could not update gap"));
+    await api.setGapStatus(scan.id, ids, status).then(refreshProject).catch(() => notify("Could not update gap"));
   };
 
   const fixGaps = (gaps: Gap[]) => {
@@ -220,7 +260,7 @@ export default function Workbench({ projectId }: { projectId: string }) {
     for (const g of gaps) {
       if (!g.selector) continue;
       for (const s of g.suggestions) {
-        next.push({ id: uid(), selector: g.selector, property: s.property, value: s.value, previous: g.actual, source: "gap", gapId: g.id, createdAt: now });
+        next.push({ id: uid(), selector: g.selector, property: s.property, value: s.value, previous: g.actual, source: "gap", gapId: g.id, media: editMedia, createdAt: now });
       }
     }
     if (!next.length) return;
@@ -244,7 +284,7 @@ export default function Workbench({ projectId }: { projectId: string }) {
     setSending(true);
     setChat((c) => [...c, { role: "user", content: text, createdAt: new Date().toISOString() }]);
     try {
-      const res = await api.chat(project.id, text, selected?.selector);
+      const res = await api.chat(project.id, text, selected?.selector, scan?.id);
       setChat((c) => [...c, res.message]);
       if (res.message.changes?.length) {
         commit(res.changes);
@@ -268,6 +308,22 @@ export default function Workbench({ projectId }: { projectId: string }) {
 
   const proxySrc = useMemo(() => (project ? `/api/proxy?url=${encodeURIComponent(project.siteUrl)}` : ""), [project]);
   const openGaps = useMemo(() => scan?.gaps.filter((g) => g.status === "open") ?? [], [scan]);
+  const visibleChanges = useMemo(
+    () => changes.filter((c) => !c.media || c.media === currentMedia),
+    [changes, currentMedia]
+  );
+  const sliderSources = useMemo<SliderSource[]>(() => {
+    if (!scan) return [];
+    const out: SliderSource[] = [
+      { id: "design", label: "Design", url: scanImage(scan.id, "design.png") },
+      { id: "live", label: scan.withChanges ? "Live + fixes" : "Live", url: scanImage(scan.id, "site.png") },
+    ];
+    const original = history.find((h) => !h.withChanges && h.scanId !== scan.id);
+    if (original) out.push({ id: "before", label: "Before (first scan)", url: scanImage(original.scanId, "site.png") });
+    const fixed = [...history].reverse().find((h) => h.withChanges && h.scanId !== scan.id);
+    if (fixed) out.push({ id: "after", label: "After (latest fixes)", url: scanImage(fixed.scanId, "site.png") });
+    return out;
+  }, [scan, history]);
 
   if (error) {
     return (
@@ -299,6 +355,7 @@ export default function Workbench({ projectId }: { projectId: string }) {
           {([
             ["editor", <MousePointer2 key="e" className="size-3.5" />, "Editor"],
             ["compare", <Columns2 key="c" className="size-3.5" />, "Compare"],
+            ["slider", <SquareSplitHorizontal key="s" className="size-3.5" />, "Before / after"],
             ["diff", <SplitSquareHorizontal key="d" className="size-3.5" />, "Pixel diff"],
           ] as const).map(([v, icon, label]) => (
             <button key={v} onClick={() => setView(v)} disabled={v !== "editor" && !scan}
@@ -308,35 +365,16 @@ export default function Workbench({ projectId }: { projectId: string }) {
           ))}
         </div>
 
-        {view === "editor" && (
-          <div className="flex items-center gap-1 ml-1">
-            <button onClick={() => setMode(mode === "edit" ? "browse" : "edit")} title={mode === "edit" ? "Edit mode (click to browse the site)" : "Browse mode"}
-              className={cx("h-8 px-2 rounded-lg border text-xs flex items-center gap-1.5", mode === "edit" ? "border-violet-500/40 text-violet-200 bg-violet-500/10" : "border-line text-muted")}>
-              {mode === "edit" ? <MousePointer2 className="size-3.5" /> : <Hand className="size-3.5" />}
-              {mode === "edit" ? "Edit" : "Browse"}
-            </button>
-            <button onClick={() => setOverlay((o) => ({ ...o, on: !o.on }))} disabled={!scan} title="Design overlay (O)"
-              className={cx("h-8 px-2 rounded-lg border text-xs flex items-center gap-1.5 disabled:opacity-40", overlay.on ? "border-violet-500/40 text-violet-200 bg-violet-500/10" : "border-line text-muted")}>
-              <Eye className="size-3.5" /> Overlay
-            </button>
-            {overlay.on && (
-              <div className="flex items-center gap-2 h-8 px-2 rounded-lg border border-line">
-                <input type="range" min={0.1} max={1} step={0.05} value={overlay.opacity}
-                  onChange={(e) => setOverlay({ ...overlay, opacity: +e.target.value })} className="w-20 accent-violet-500" />
-                <label className="text-[11px] text-muted flex items-center gap-1 cursor-pointer">
-                  <input type="checkbox" checked={overlay.difference} onChange={(e) => setOverlay({ ...overlay, difference: e.target.checked })} className="accent-violet-500" />
-                  Difference
-                </label>
-              </div>
-            )}
-          </div>
-        )}
-
-        <div className="flex items-center gap-1.5 ml-2">
+        <div className="flex items-center gap-1.5 ml-auto">
           <Button variant="ghost" size="sm" onClick={() => setShowUpload(true)} title="Design source / upload export"><Upload className="size-3.5" /></Button>
+          {scan && (
+            <a href={reportUrl(scan.id)} target="_blank" rel="noreferrer" title="Shareable QA report (HTML / PDF)">
+              <Button variant="ghost" size="sm"><FileText className="size-3.5" /> Report</Button>
+            </a>
+          )}
           {scan && changes.length > 0 && (
             <Button size="sm" onClick={() => runScan(undefined, true)} disabled={scanning} title="Re-scan with your changes applied">
-              <RefreshCw className="size-3.5" /> Verify fixes
+              <RefreshCw className="size-3.5" /> Verify
             </Button>
           )}
           <Button size="sm" onClick={() => runScan()} loading={scanning}>
@@ -358,7 +396,8 @@ export default function Workbench({ projectId }: { projectId: string }) {
           <div className="flex-1 min-h-0">
             {leftTab === "gaps" ? (
               <GapPanel scan={scan} activeGapId={activeGap} onFocus={focusGap} onFix={fixGaps} onStatus={setGapStatus}
-                onReview={review} reviewing={reviewing} aiEnabled={!!health?.anthropic} />
+                onReview={review} reviewing={reviewing} aiEnabled={!!health?.anthropic}
+                history={history} onPickScan={pickScan} onAutofix={() => setShowAutofix(true)} />
             ) : (
               <ChangeList project={project} changes={changes} canUndo={past.length > 0} canRedo={future.length > 0}
                 onUndo={undo} onRedo={redo}
@@ -370,12 +409,59 @@ export default function Workbench({ projectId }: { projectId: string }) {
         </aside>
 
         {/* ---------- Center: canvas ---------- */}
-        <main className="flex-1 min-w-0 relative">
+        <main className="flex-1 min-w-0 flex flex-col">
+          {/* Canvas toolbar: breakpoints, edit scope and editor tools */}
+          <div className="h-10 shrink-0 border-b border-line bg-panel/60 flex items-center gap-2 px-2.5">
+            <div className="flex items-center rounded-lg border border-line bg-bg p-0.5">
+              {breakpoints.map((b) => (
+                <button key={b.id} onClick={() => switchBreakpoint(b.id)} title={`${b.name} · ${b.width}px`}
+                  className={cx("flex items-center gap-1.5 h-6 px-2 rounded-md text-xs", bp?.id === b.id ? "bg-panel-2 text-ink shadow" : "text-muted hover:text-ink")}>
+                  {breakpointIcon(b)}<span className="hidden xl:inline">{b.name}</span>
+                  <span className="text-[10px] text-muted tabular-nums">{b.width}</span>
+                </button>
+              ))}
+              <button onClick={() => setShowBreakpoints(true)} title="Edit breakpoints" className="h-6 px-1.5 text-muted hover:text-ink">
+                <Settings2 className="size-3.5" />
+              </button>
+            </div>
+            {breakpoints.length > 1 && (
+              <button onClick={() => setScopeToBp(!scopeToBp)}
+                title="Where new edits apply"
+                className={cx("h-7 px-2 rounded-lg border text-[11px]", scopeToBp ? "border-amber-400/40 text-amber-200 bg-amber-400/10" : "border-line text-muted")}>
+                Edits: {scopeToBp ? `${bp?.name} only` : "all sizes"}
+              </button>
+            )}
+            {view === "editor" && (
+              <div className="flex items-center gap-1 ml-auto">
+                <button onClick={() => setMode(mode === "edit" ? "browse" : "edit")} title={mode === "edit" ? "Edit mode (click to browse the site)" : "Browse mode"}
+                  className={cx("h-7 px-2 rounded-lg border text-xs flex items-center gap-1.5", mode === "edit" ? "border-violet-500/40 text-violet-200 bg-violet-500/10" : "border-line text-muted")}>
+                  {mode === "edit" ? <MousePointer2 className="size-3.5" /> : <Hand className="size-3.5" />}
+                  {mode === "edit" ? "Edit" : "Browse"}
+                </button>
+                <button onClick={() => setOverlay((o) => ({ ...o, on: !o.on }))} disabled={!scan} title="Design overlay (O)"
+                  className={cx("h-7 px-2 rounded-lg border text-xs flex items-center gap-1.5 disabled:opacity-40", overlay.on ? "border-violet-500/40 text-violet-200 bg-violet-500/10" : "border-line text-muted")}>
+                  <Eye className="size-3.5" /> Overlay
+                </button>
+                {overlay.on && (
+                  <div className="flex items-center gap-2 h-7 px-2 rounded-lg border border-line">
+                    <input type="range" min={0.1} max={1} step={0.05} value={overlay.opacity}
+                      onChange={(e) => setOverlay({ ...overlay, opacity: +e.target.value })} className="w-20 accent-violet-500" />
+                    <label className="text-[11px] text-muted flex items-center gap-1 cursor-pointer">
+                      <input type="checkbox" checked={overlay.difference} onChange={(e) => setOverlay({ ...overlay, difference: e.target.checked })} className="accent-violet-500" />
+                      Difference
+                    </label>
+                  </div>
+                )}
+              </div>
+            )}
+          </div>
+          <div className="flex-1 min-h-0 relative">
           <div className={cx("absolute inset-0", view !== "editor" && "invisible")}>
-            <EditorCanvas src={proxySrc} viewportWidth={scan?.viewport.width ?? project.viewport.width} iframeRef={iframeRef}
+            <EditorCanvas src={proxySrc} viewportWidth={scan?.viewport.width ?? bp?.width ?? project.viewport.width} iframeRef={iframeRef}
               designUrl={scan ? scanImage(scan.id, "design.png") : undefined} overlay={overlay} scrollY={scrollY} />
           </div>
           {view === "compare" && scan && <CompareCanvas scan={scan} gaps={openGaps} activeId={activeGap} onPick={focusGap} />}
+          {view === "slider" && scan && <SliderCanvas key={scan.id} sources={sliderSources} viewportWidth={scan.viewport.width} />}
           {view === "diff" && scan && <DiffCanvas scan={scan} gaps={openGaps} activeId={activeGap} onPick={focusGap} />}
 
           {scanning && (
@@ -398,6 +484,7 @@ export default function Workbench({ projectId }: { projectId: string }) {
               {toast}
             </div>
           )}
+          </div>
         </main>
 
         {/* ---------- Right: inspector & AI ---------- */}
@@ -408,9 +495,10 @@ export default function Workbench({ projectId }: { projectId: string }) {
           ]} />
           <div className="flex-1 min-h-0">
             {rightTab === "inspect" ? (
-              <Inspector selected={selected} scan={scan} changes={changes}
+              <Inspector selected={selected} scan={scan} changes={visibleChanges}
                 onChange={(props) => selected && addChanges(selected.selector, props, "manual")}
-                onReset={(prop) => selected && commit(changes.filter((c) => !(c.selector === selected.selector && c.property === prop)))} />
+                onReset={(prop) => selected && commit(changes.filter((c) =>
+                  !(c.selector === selected.selector && c.property === prop && (!c.media || c.media === currentMedia))))} />
             ) : (
               <ChatPanel messages={chat} sending={sending} enabled={!!health?.anthropic} selectedName={selected?.name}
                 onSend={sendChat} onClear={async () => { await api.clearChat(project.id); setChat([]); }} />
@@ -420,8 +508,17 @@ export default function Workbench({ projectId }: { projectId: string }) {
       </div>
 
       {showUpload && (
-        <UploadDialog project={project} onClose={() => setShowUpload(false)} onSubmit={(f) => runScan(f)}
+        <UploadDialog project={project} breakpointName={bp?.name} onClose={() => setShowUpload(false)} onSubmit={(f) => runScan(f)}
           onRefresh={() => { const f = new FormData(); f.set("refreshDesign", "true"); runScan(f); }} />
+      )}
+      {showAutofix && bp && (
+        <AutofixDialog project={project} breakpoint={bp} aiEnabled={!!health?.anthropic}
+          onClose={() => setShowAutofix(false)}
+          onDone={async (s, next) => { setScan(s); commit(next); await refreshProject(); }} />
+      )}
+      {showBreakpoints && (
+        <BreakpointsDialog project={project} onClose={() => setShowBreakpoints(false)}
+          onSave={async (rows) => setProject(await api.updateProject(project.id, { breakpoints: rows }))} />
       )}
       {showPr && (
         <PrDialog project={project} changes={changes} onClose={() => setShowPr(false)}

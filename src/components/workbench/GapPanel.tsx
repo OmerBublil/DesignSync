@@ -1,7 +1,10 @@
 "use client";
 import { useMemo, useState } from "react";
 import { Check, EyeOff, RotateCcw, Sparkles, Wand2 } from "lucide-react";
-import type { Gap, Scan } from "@/lib/types";
+import { cropUrl } from "@/lib/client";
+import { fidelityScore, scoreColor } from "@/lib/score";
+import type { Gap, Scan, ScanSummary } from "@/lib/types";
+import ScoreHistory from "./ScoreHistory";
 import { Badge, Button, cx, Empty, SeverityDot, Swatch } from "../ui";
 import { categoryLabel, groupGaps, isColor, type GapGroup } from "./shared";
 
@@ -14,11 +17,14 @@ interface Props {
   onReview: () => void;
   reviewing: boolean;
   aiEnabled: boolean;
+  history: ScanSummary[];
+  onPickScan: (scanId: string) => void;
+  onAutofix: () => void;
 }
 
 type StatusFilter = "open" | "fixed" | "ignored";
 
-export default function GapPanel({ scan, activeGapId, onFocus, onFix, onStatus, onReview, reviewing, aiEnabled }: Props) {
+export default function GapPanel({ scan, activeGapId, onFocus, onFix, onStatus, onReview, reviewing, aiEnabled, history, onPickScan, onAutofix }: Props) {
   const [status, setStatus] = useState<StatusFilter>("open");
   const [category, setCategory] = useState<Gap["category"] | "all">("all");
 
@@ -58,7 +64,7 @@ export default function GapPanel({ scan, activeGapId, onFocus, onFix, onStatus, 
       {/* Summary */}
       <div className="p-3 border-b border-line space-y-3">
         <div className="flex items-center gap-3">
-          <ScoreRing value={scan.review?.score ?? Math.max(0, Math.round(100 - scan.mismatchPercent * 2 - counts.high * 3 - counts.medium))} ai={!!scan.review} />
+          <ScoreRing value={fidelityScore(scan.gaps, scan.mismatchPercent)} />
           <div className="flex-1 min-w-0">
             <div className="text-sm font-medium">{counts.open} open gaps</div>
             <div className="flex gap-2.5 mt-1 text-[11px] text-muted">
@@ -72,16 +78,26 @@ export default function GapPanel({ scan, activeGapId, onFocus, onFix, onStatus, 
             </div>
           </div>
         </div>
+        <ScoreHistory points={history} activeScanId={scan.id} onPick={onPickScan} />
         {scan.review ? (
           <div className="text-xs leading-relaxed text-zinc-300 bg-violet-500/5 border border-violet-500/20 rounded-lg p-2.5 max-h-36 overflow-auto scroll-thin">
-            <div className="flex items-center gap-1 text-violet-300 font-medium mb-1"><Sparkles className="size-3" /> Claude review</div>
+            <div className="flex items-center gap-1 text-violet-300 font-medium mb-1">
+              <Sparkles className="size-3" /> Claude review
+              <span className="ml-auto text-[10.5px] text-muted font-normal">AI fidelity {scan.review.score}/100</span>
+            </div>
             {scan.review.summary}
           </div>
-        ) : (
-          <Button size="sm" className="w-full" onClick={onReview} loading={reviewing} disabled={!aiEnabled} title={aiEnabled ? "" : "Add ANTHROPIC_API_KEY"}>
-            <Sparkles className="size-3.5 text-violet-300" /> Review with Claude
+        ) : null}
+        <div className="grid grid-cols-2 gap-1.5">
+          {!scan.review && (
+            <Button size="sm" onClick={onReview} loading={reviewing} disabled={!aiEnabled} title={aiEnabled ? "" : "Add ANTHROPIC_API_KEY"}>
+              <Sparkles className="size-3.5 text-violet-300" /> Review
+            </Button>
+          )}
+          <Button size="sm" variant="primary" className={cx(scan.review && "col-span-2")} onClick={onAutofix} disabled={counts.open === 0}>
+            <Wand2 className="size-3.5" /> Fix everything
           </Button>
-        )}
+        </div>
         {scan.warnings.length > 0 && (
           <div className="text-[11px] text-amber-200/80 space-y-0.5">
             {scan.warnings.map((w) => <div key={w}>⚠ {w}</div>)}
@@ -124,6 +140,7 @@ export default function GapPanel({ scan, activeGapId, onFocus, onFix, onStatus, 
             key={group.key}
             group={group}
             active={group.gaps.some((g) => g.id === activeGapId)}
+            scanId={scan.id}
             onFocus={() => onFocus(group.head)}
             onFix={() => onFix(group.gaps)}
             onStatus={(s) => onStatus(group.gaps, s)}
@@ -157,8 +174,8 @@ function Value({ v }: { v: string }) {
   );
 }
 
-function GapCard({ group, active, onFocus, onFix, onStatus }: {
-  group: GapGroup; active: boolean; onFocus: () => void; onFix: () => void; onStatus: (s: Gap["status"]) => void;
+function GapCard({ group, active, scanId, onFocus, onFix, onStatus }: {
+  group: GapGroup; active: boolean; scanId: string; onFocus: () => void; onFix: () => void; onStatus: (s: Gap["status"]) => void;
 }) {
   const g = group.head;
   const n = group.gaps.length;
@@ -189,6 +206,21 @@ function GapCard({ group, active, onFocus, onFix, onStatus }: {
             <Value v={g.actual} />
           </div>
           {g.explanation && <div className="text-[11px] text-zinc-400 mt-1.5 leading-snug">{g.explanation}</div>}
+          {(g.designNodeId || g.selector) && (
+            <div className="grid grid-cols-2 gap-1.5 mt-2">
+              {(["design", "live"] as const).map((w) => (
+                <div key={w} className="relative rounded-md overflow-hidden border border-line bg-white h-16">
+                  {/* eslint-disable-next-line @next/next/no-img-element */}
+                  <img src={cropUrl(scanId, g.id, w)} alt={`${w} crop`} loading="lazy"
+                    className="w-full h-full object-contain object-left-top"
+                    onError={(e) => ((e.currentTarget.parentElement as HTMLElement).style.display = "none")} />
+                  <span className="absolute bottom-0.5 right-0.5 text-[9px] uppercase tracking-wide bg-black/60 text-white px-1 rounded">
+                    {w}
+                  </span>
+                </div>
+              ))}
+            </div>
+          )}
         </div>
       </div>
       <div className="flex gap-1 mt-2 justify-end opacity-70 group-hover:opacity-100">
@@ -213,12 +245,12 @@ function GapCard({ group, active, onFocus, onFix, onStatus }: {
   );
 }
 
-function ScoreRing({ value, ai }: { value: number; ai: boolean }) {
+function ScoreRing({ value }: { value: number }) {
   const v = Math.max(0, Math.min(100, value));
   const r = 20, c = 2 * Math.PI * r;
-  const color = v >= 85 ? "#34d399" : v >= 65 ? "#fbbf24" : "#fb7185";
+  const color = scoreColor(v);
   return (
-    <div className="relative size-12 shrink-0" title={ai ? "Fidelity score by Claude" : "Estimated fidelity score"}>
+    <div className="relative size-12 shrink-0" title="Fidelity score (gaps by severity + pixel mismatch)">
       <svg viewBox="0 0 48 48" className="size-12 -rotate-90">
         <circle cx="24" cy="24" r={r} stroke="#24242f" strokeWidth="4" fill="none" />
         <circle cx="24" cy="24" r={r} stroke={color} strokeWidth="4" fill="none" strokeLinecap="round"
