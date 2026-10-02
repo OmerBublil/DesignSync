@@ -212,7 +212,7 @@ function GapCard({ group, active, scanId, onFocus, onFix, onStatus }: {
                 <div key={w} className="relative rounded-md overflow-hidden border border-line bg-white h-16">
                   {/* eslint-disable-next-line @next/next/no-img-element */}
                   <img src={cropUrl(scanId, g.id, w)} alt={`${w} crop`} loading="lazy"
-                    className="w-full h-full object-contain object-left-top"
+                    className="w-full h-full object-scale-down"
                     onError={(e) => ((e.currentTarget.parentElement as HTMLElement).style.display = "none")} />
                   <span className="absolute bottom-0.5 right-0.5 text-[9px] uppercase tracking-wide bg-black/60 text-white px-1 rounded">
                     {w}

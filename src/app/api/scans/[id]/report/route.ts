@@ -91,7 +91,7 @@ export async function GET(_req: Request, ctx: RouteContext<"/api/scans/[id]/repo
   .sw{display:inline-block;width:12px;height:12px;border-radius:3px;border:1px solid #0002;vertical-align:-2px;margin-right:4px}
   .exp{margin:6px 0;color:#374151} .sel{margin:4px 0;font-size:12px;word-break:break-all} .fix{margin:8px 0 0;font-size:12px}
   .thumbs{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-top:8px} .thumbs figure{margin:0}
-  .thumb{width:100%;max-height:160px;object-fit:contain;object-position:left top;background:var(--soft);border:1px solid var(--line);border-radius:6px}
+  .thumb{width:100%;max-height:160px;object-fit:scale-down;object-position:center;background:var(--soft);border:1px solid var(--line);border-radius:6px}
   .thumb.empty{height:70px;display:grid;place-items:center;font-size:12px;color:var(--muted)}
   footer{margin-top:40px;color:var(--muted);font-size:12px}
   .print{position:fixed;top:16px;right:16px;padding:8px 14px;border-radius:8px;border:0;background:#7c3aed;color:#fff;font-weight:600;cursor:pointer}
