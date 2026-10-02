@@ -105,3 +105,29 @@ export async function getChat(projectId: string): Promise<ChatMessage[]> {
 export async function saveChat(projectId: string, messages: ChatMessage[]) {
   await writeJson(chatFile(projectId), messages);
 }
+
+// ---------- Project design assets (uploaded PNG / Figma JSON) ----------
+
+const assetDir = (projectId: string) => path.join(DATA_DIR, "assets", projectId);
+
+export async function saveAsset(projectId: string, name: string, data: Buffer) {
+  await ensureDir(assetDir(projectId));
+  await fs.writeFile(path.join(assetDir(projectId), name), data);
+}
+
+export async function readAsset(projectId: string, name: string): Promise<Buffer | null> {
+  try {
+    return await fs.readFile(path.join(assetDir(projectId), name));
+  } catch {
+    return null;
+  }
+}
+
+/** Adds changes to a project, replacing earlier values for the same selector+property. */
+export function upsertChanges(project: Project, changes: Project["changes"]) {
+  for (const c of changes) {
+    const i = project.changes.findIndex((x) => x.selector === c.selector && x.property === c.property);
+    if (i >= 0) project.changes[i] = { ...c, previous: project.changes[i].previous ?? project.changes[i].value };
+    else project.changes.push(c);
+  }
+}
