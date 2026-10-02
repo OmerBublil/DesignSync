@@ -381,6 +381,12 @@ function runAgentTool(name: string, input: Record<string, unknown>, ctx: AgentCo
           source: "ai", createdAt: new Date().toISOString(),
         });
         if (c.gapId) result.gapUpdates.push({ gapId: c.gapId, status: "fixed" });
+        // Also resolve engine gaps that this exact change addresses.
+        for (const g of ctx.scan?.gaps ?? []) {
+          if (g.status === "open" && g.selector === c.selector && g.suggestions.some((s) => s.property === c.property)) {
+            result.gapUpdates.push({ gapId: g.id, status: "fixed" });
+          }
+        }
       }
       return `Applied ${list.length} change(s) to the live preview.`;
     }
