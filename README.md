@@ -1,5 +1,7 @@
 # DesignSync
 
+> **Pixel-perfect, on autopilot.** Compare a live website with its Figma design, see every gap, and close them by dragging, by chatting with Claude, or with one "Fix everything" click. Then ship a pull request.
+
 **Make the live site match the design, pixel for pixel.**
 DesignSync compares a live website with its Figma design. It finds every gap in layout, spacing, typography and color, and
 lets you close them by dragging elements on the page or by asking a Claude-powered agent. When you're done, it ships the fixes
@@ -13,15 +15,20 @@ as a GitHub pull request.
 
 | | Feature | What it does |
 |---|---|---|
-| 🎯 | **Figma ↔ live comparison** | Pulls the frame through the Figma REST API, renders the site at the same width with Playwright and matches every layer to its DOM element (text similarity, geometry/IoU, fill color). |
-| 🧠 | **Root-cause gap engine** | Detects position, size, typography (family/size/weight/line-height/tracking), color (CIEDE2000), padding/gap, radius, changed copy and missing elements. Flow-aware analysis attributes offsets to the parent padding or sibling above, so you see the cause and not 30 echoes of it. |
-| ✨ | **Claude review** | Claude Vision looks at both screenshots plus the engine's findings, removes false positives, explains each gap, adds what the engine missed, and gives a fidelity score. |
-| 🖱️ | **Visual editor** | The real site runs inside the workbench. Click to select, drag to move, use the handles to resize, nudge with the arrow keys, measure distances with Alt and press Enter to jump to the parent. A design onion-skin (with difference blend) sits on top while you edit. |
-| 🔍 | **Inspector** | Shows live values next to design values for every property, with one-click **Match design**. |
-| 🤖 | **AI fix agent** | A chat agent with tools (`list_gaps`, `inspect_element`, `inspect_design`, `apply_css`, `set_gap_status`) that inspects, reasons and applies fixes live. |
-| ↩️ | **Change set** | Every edit, whether visual, from the inspector, from a gap or from the AI, lands in one change set with undo/redo, a CSS export and **Verify fixes**, which re-scans with the changes applied. |
-| 🚀 | **Pull request agent** | Claude explores the GitHub repo, finds the code behind each change and edits it idiomatically (CSS rules, design tokens, Tailwind classes). The edits are committed to a new branch and a PR opens with a change table. |
-| 🖼️ | **No Figma? No problem** | Upload a PNG mockup and Claude Vision extracts the layers, or use an offline Figma JSON export. |
+| 🎯 | **Figma ↔ live comparison** | Pulls the frame from the Figma REST API (or from the DesignSync Figma plugin export), renders the site at the same width with Playwright and matches every layer to its DOM element using text similarity, geometry (IoU) and fill color. |
+| 🧠 | **Root-cause gap engine** | Detects position, size, typography (family, size, weight, line-height, tracking), color (CIEDE2000), padding and gap, radius, changed copy and missing elements. Flow-aware analysis traces an offset to the parent's padding or the element above, so you see the cause and not 30 echoes of it. |
+| 📱 | **Responsive breakpoints** | Desktop, Tablet and Mobile (or custom) are each scanned against their own frame. Fixes are scoped with media queries, so fixing mobile never breaks desktop. |
+| ✨ | **Fix everything with AI** | Claude groups the gaps by root cause (tokens, shared classes, spacing) and fixes them. The engine's exact CSS suggestions close what's left in two passes, and a verification scan proves the result. On the demo the score goes 56 → 96 (desktop), 25 → 90 (tablet) and 46 → 97 (mobile). |
+| 🤖 | **AI review & agent** | Claude Vision validates the findings, removes false positives, explains each gap and gives a fidelity score. A chat agent with tools (`list_gaps`, `inspect_element`, `inspect_design`, `apply_css`, `set_gap_status`) fixes things on request. |
+| 🖱️ | **Visual editor** | The real site runs inside the workbench. Click to select, drag to move, use handles to resize, nudge with arrow keys, measure with Alt and press Enter to jump to the parent. A design onion-skin (with difference blend) sits on top while you edit. |
+| 🔍 | **Inspector** | Shows the live value and the design value for every property, with one-click **Match design**. |
+| 🖼️ | **Visual evidence** | Each gap card shows design/live crops. Views include side-by-side compare, a **before/after slider** (design, live, first scan, latest fixes) and a pixel-diff heat-map. |
+| 📈 | **Fidelity score & history** | A deterministic 0–100 score per scan, with a chart showing how each breakpoint improves over time. |
+| 📄 | **Shareable QA report** | A self-contained HTML report with score, history, screenshots, every gap with crops and suggested fixes, and Claude's summary. Print it to PDF for designers and PMs. |
+| ↩️ | **Change set** | Every edit, whether visual, inspector, gap fix or AI, goes into one change set. You get undo/redo, CSS export and **Verify**, which re-scans with the changes applied. |
+| 🚀 | **Pull request agent** | Claude explores the GitHub repo, finds the code behind each change and edits it idiomatically: CSS rules, design tokens, Tailwind classes, the right media query. The edits are committed to a branch and a PR opens with a change table. |
+| 🧩 | **Figma plugin** | Exports any frame for DesignSync with no API quota. It also generates the responsive demo design. |
+| ✅ | **Tested** | Unit tests (Vitest) cover color science, matching, the gap engine, the Figma parser, change sets and scoring. GitHub Actions runs CI. |
 
 ## Architecture
 
@@ -47,6 +54,8 @@ flowchart LR
   SCAN --> ENGINE[Matcher → Gap engine → Pixel diff]
   UI -->|POST /review| CLAUDE[(Anthropic API · Claude)]
   UI -->|POST /chat| AGENT -->|tool use| CLAUDE
+  UI -->|POST /autofix| AF[Autofix pipeline] --> AGENT
+  AF --> SCAN
   UI -->|POST /pr| PR -->|tool use| CLAUDE
   PR -->|Octokit: tree, commit, branch, PR| GH[(GitHub API)]
 ```
@@ -60,7 +69,9 @@ flowchart LR
 2. **AI review** (`POST /api/scans/:id/review`): **Anthropic Messages API** with both images and the gap list, using forced tool output.
 3. **Visual editing**: `/api/proxy` serves the site with a `<base href>` and the editor script. The editor and the workbench talk over `postMessage`, and changes become a live override stylesheet.
 4. **AI agent** (`POST /api/projects/:id/chat`): a Claude tool-use loop over the scan data. `apply_css` writes into the change set.
-5. **Pull request** (`POST /api/projects/:id/pr`, streamed NDJSON)
+5. **Fix everything** (`POST /api/projects/:id/autofix`, streamed): baseline → Claude tool-use loop → engine fixes (2 passes) → verification scan with all changes injected.
+6. **Report** (`GET /api/scans/:id/report`): server-rendered HTML with crops cut from the scan images.
+7. **Pull request** (`POST /api/projects/:id/pr`, streamed NDJSON)
    - **GitHub API** fetches the repo tree.
    - A **Claude** tool-use loop runs `search`, `read_file` and `edit_file`.
    - **GitHub API** then creates a tree, a commit, a branch and the pull request.
@@ -96,17 +107,17 @@ npx playwright install chromium
 cp .env.example .env.local    # add your keys
 npm run dev                   # http://localhost:3000
 ```
+On macOS you can also double-click **`Start DesignSync.command`**. It installs what's missing, starts the server on port 4321 and opens the browser.
 
 | Variable | Needed for |
 |---|---|
 | `ANTHROPIC_API_KEY` | AI review, image designs, fix agent, PR agent |
-| `FIGMA_TOKEN` | Figma-link projects (Figma → Settings → Security → Personal access tokens) |
+| `FIGMA_TOKEN` | Figma-link projects (Figma → Settings → Security → Personal access tokens, scope **File content: Read only**). Free Figma plans allow only a few API reads per month: DesignSync caches each frame, and the plugin's *Export selected frame* avoids the API entirely. |
 | `GITHUB_TOKEN` | Pull requests (fine-grained token: *Contents* + *Pull requests* read/write) |
 | `ANTHROPIC_MODEL` | Optional model override |
 
 ### Try the demo
-Click **Try the demo** on the home page. It scans the bundled *Lumen* landing page against its design and finds about 35 gaps
-(6.3% pixel mismatch). Fix them all and press **Verify fixes**: the result drops to a handful of gaps and about 0.7% mismatch.
+Click **Try the demo** on the home page. It creates a responsive project for the bundled *Lumen* landing page, which drifts from its design on purpose, at Desktop, Tablet and Mobile, and scans Desktop. The scan finds about 35 gaps (6.3% pixel mismatch, score 56). Press **Fix everything** to watch the score climb to about 96, then open **Before / after** and **Report**.
 
 Without an Anthropic key, the engine, visual editor, inspector, overlay, export and verify features still work. AI features
 need the key.
@@ -126,6 +137,8 @@ The repo ships a Figma plugin that recreates the demo design as real Figma layer
 
 ### Scripts
 ```bash
+npm test              # unit tests (Vitest)
+npm run typecheck     # TypeScript
 npm run demo:design   # regenerate the demo's design export from public/demo/target.html
 npm run engine:check  # run the full matching + gap pipeline on the demo in the terminal
 npm run figma:plugin  # regenerate the Figma plugin from the demo design export
