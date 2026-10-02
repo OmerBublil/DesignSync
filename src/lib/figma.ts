@@ -139,7 +139,10 @@ export function figmaToDesignNodes(root: FigmaNode): { nodes: DesignNode[]; widt
       ((type === "TEXT" && !!n.characters?.trim()) ||
         type === "IMAGE" ||
         (type === "VECTOR" && bb.width >= 8 && bb.height >= 8) ||
-        ((type === "RECTANGLE" || type === "FRAME") && (!!solid || !!stroke)));
+        ((type === "RECTANGLE" || type === "FRAME") && (!!solid || !!stroke)) ||
+        // Auto-layout frames carry spacing intent (padding / gap) worth checking.
+        (type === "FRAME" && !!n.layoutMode && n.layoutMode !== "NONE" &&
+          ((n.paddingTop ?? 0) + (n.paddingLeft ?? 0) + (n.itemSpacing ?? 0) > 0)));
 
     nodes.push({
       id: n.id,

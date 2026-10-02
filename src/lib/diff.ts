@@ -18,6 +18,11 @@ function firstFamily(f?: string) {
   return (f ?? "").split(",")[0].replace(/["']/g, "").trim().toLowerCase();
 }
 
+const isInside = (a: { x: number; y: number; width: number; height: number }, b: typeof a) =>
+  a.x >= b.x - 1 && a.y >= b.y - 1 && a.x + a.width <= b.x + b.width + 1 && a.y + a.height <= b.y + b.height + 1;
+const overlapsY = (a: { y: number; height: number }, b: typeof a) =>
+  Math.min(a.y + a.height, b.y + b.height) - Math.max(a.y, b.y) > Math.min(a.height, b.height) * 0.3;
+
 function labelFor(dn: DesignNode): string {
   if (dn.text) return dn.text.length > 40 ? dn.text.slice(0, 40) + "…" : dn.text;
   return dn.name;
@@ -44,9 +49,65 @@ export function computeGaps(design: DesignNode[], dom: DomNode[], matches: Match
   const matchByDesign = new Map(matches.map((m) => [m.designId, m]));
   const gaps: Gap[] = [];
 
-  // Offsets per matched design node, used to suppress cascading position gaps:
-  // if a parent is shifted by the same amount, only the parent gets a gap.
+  // ---- Flow-aware position analysis ----
+  // A raw offset is often just a consequence of something else (a taller
+  // element above, a parent's padding). We explain each offset by its
+  // nearest matched ancestor and its preceding siblings, and only report
+  // the residual, so the developer sees the root cause instead of 30 echoes.
   const offsets = new Map<string, { dx: number; dy: number }>();
+  const drift = new Map<string, { right: number; bottom: number }>();
+  for (const m of matches) {
+    const dn = designById.get(m.designId), d = domById.get(m.domId);
+    if (!dn || !d) continue;
+    const o = positionDelta(dn, d);
+    offsets.set(dn.id, o);
+    drift.set(
+      dn.id,
+      dn.type === "TEXT"
+        ? { right: o.dx, bottom: o.dy }
+        : { right: dn.box.x + dn.box.width - (d.box.x + d.box.width), bottom: dn.box.y + dn.box.height - (d.box.y + d.box.height) }
+    );
+  }
+  const matchedAncestor = (dn: DesignNode): DesignNode | undefined => {
+    let p = dn.parentId ? designById.get(dn.parentId) : undefined;
+    while (p && !offsets.has(p.id)) p = p.parentId ? designById.get(p.parentId) : undefined;
+    return p;
+  };
+  const ancestorOf = new Map<string, string>();
+  for (const id of offsets.keys()) ancestorOf.set(id, matchedAncestor(designById.get(id)!)?.id ?? "root");
+
+  const residualOffset = (dn: DesignNode) => {
+    const own = offsets.get(dn.id)!;
+    const anc = ancestorOf.get(dn.id)!;
+    const ancNode = designById.get(anc);
+    const ancOff = offsets.get(anc) ?? { dx: 0, dy: 0 };
+    const ancDom = ancNode ? domById.get(matchByDesign.get(anc)!.domId) : undefined;
+    const padDiff = (side: "paddingTop" | "paddingLeft") =>
+      ancNode?.style[side] !== undefined && ancDom ? (ancNode.style[side] ?? 0) - (ancDom.style[side] ?? 0) : 0;
+    const siblings = [...offsets.keys()]
+      .filter((id) => id !== dn.id && ancestorOf.get(id) === anc)
+      .map((id) => designById.get(id)!)
+      // ignore my own descendants / ancestors-in-chain
+      .filter((n) => !isInside(n.box, dn.box) && !isInside(dn.box, n.box));
+    // Closest element above me (vertical flow)
+    const above = siblings
+      .filter((n) => n.box.y + n.box.height <= dn.box.y + 2)
+      .sort((a, b) => b.box.y + b.box.height - (a.box.y + a.box.height))[0];
+    // Closest element to my left in the same row (horizontal flow)
+    const left = siblings
+      .filter((n) => n.box.x + n.box.width <= dn.box.x + 2 && overlapsY(n.box, dn.box))
+      .sort((a, b) => b.box.x + b.box.width - (a.box.x + a.box.width))[0];
+    const centered = dn.type === "TEXT" && dn.style.textAlign === "center";
+    const gapDiff = ancNode?.style.gap !== undefined && ancDom ? (ancNode.style.gap ?? 0) - (ancDom.style.gap ?? 0) : 0;
+    const dy = above
+      ? own.dy - drift.get(above.id)!.bottom - gapDiff
+      : own.dy - ancOff.dy - padDiff("paddingTop");
+    const dx = left
+      ? own.dx - drift.get(left.id)!.right - gapDiff
+      : own.dx - ancOff.dx - (centered ? 0 : padDiff("paddingLeft"));
+    return { dx, dy };
+  };
+
   for (const m of matches) {
     const dn = designById.get(m.designId), d = domById.get(m.domId);
     if (dn && d) offsets.set(dn.id, positionDelta(dn, d));
@@ -77,9 +138,7 @@ export function computeGaps(design: DesignNode[], dom: DomNode[], matches: Match
     const push = (g: Omit<Gap, keyof typeof base | "id">) => gaps.push({ id: newId(8), ...base, ...g });
 
     // ---- Position (relative to the parent's own shift) ----
-    const own = offsets.get(dn.id)!;
-    const inh = inheritedOffset(dn);
-    const dx = own.dx - inh.dx, dy = own.dy - inh.dy;
+    const { dx, dy } = residualOffset(dn);
     if (Math.abs(dx) > TOL.pos || Math.abs(dy) > TOL.pos) {
       const mag = Math.max(Math.abs(dx), Math.abs(dy));
       push({
@@ -193,18 +252,20 @@ export function computeGaps(design: DesignNode[], dom: DomNode[], matches: Match
           suggestions: [{ property: "border-radius", value: px(s.borderRadius) }],
         });
       }
+      // Padding: one gap per element (all differing sides together).
       const sides = ["Top", "Right", "Bottom", "Left"] as const;
-      for (const side of sides) {
-        const k = `padding${side}` as const;
-        const ev = s[k], lv = l[k];
-        if (ev === undefined || lv === undefined) continue;
-        if (Math.abs(ev - lv) > TOL.pad) {
-          const prop = `padding-${side.toLowerCase()}`;
-          push({
-            category: "spacing", property: prop, expected: px(ev), actual: px(lv), delta: r1(ev - lv),
-            severity: sevBy(Math.abs(ev - lv), 12, 4), suggestions: [{ property: prop, value: px(ev) }],
-          });
-        }
+      const diffSides = sides.filter((side) => {
+        const ev = s[`padding${side}`], lv = l[`padding${side}`];
+        return ev !== undefined && lv !== undefined && Math.abs(ev - lv) > TOL.pad;
+      });
+      if (diffSides.length) {
+        const all = (o: typeof s) => sides.map((side) => px(o[`padding${side}`] ?? 0)).join(" ");
+        const worst = Math.max(...diffSides.map((side) => Math.abs((s[`padding${side}`] ?? 0) - (l[`padding${side}`] ?? 0))));
+        push({
+          category: "spacing", property: diffSides.length === 4 ? "padding" : `padding-${diffSides.map((x) => x.toLowerCase()).join("/")}`,
+          expected: all(s), actual: all(l), delta: r1(worst), severity: sevBy(worst, 12, 4),
+          suggestions: diffSides.map((side) => ({ property: `padding-${side.toLowerCase()}`, value: px(s[`padding${side}`] ?? 0) })),
+        });
       }
       if (s.gap !== undefined && l.gap !== undefined && Math.abs(s.gap - l.gap) > TOL.pad) {
         push({
@@ -219,6 +280,22 @@ export function computeGaps(design: DesignNode[], dom: DomNode[], matches: Match
   for (const dn of design) {
     if (!dn.meaningful || matchByDesign.has(dn.id)) continue;
     if (dn.type === "TEXT") {
+      // Is there unmatched live text in the same spot? Then the copy changed.
+      const usedDom = new Set(matches.filter((m) => m.method === "text").map((m) => m.domId));
+      const near = dom
+        .filter((d) => d.text && !usedDom.has(d.id))
+        .map((d) => ({ d, dist: Math.hypot(dn.box.x - domTextBox(d).x, dn.box.y - domTextBox(d).y) }))
+        .filter((x) => x.dist < 120 && Math.abs((x.d.style.fontSize ?? 0) - (dn.style.fontSize ?? 0)) <= 4)
+        .sort((a, b) => a.dist - b.dist)[0];
+      if (near) {
+        gaps.push({
+          id: newId(8), category: "other", property: "text content", expected: `"${dn.text}"`,
+          actual: `"${near.d.text}"`, severity: "medium", designNodeId: dn.id, designNodeName: dn.name,
+          domNodeId: near.d.id, selector: near.d.selector, label: labelFor(dn), suggestions: [],
+          explanation: "The copy differs from the design.", source: "engine", status: "open",
+        });
+        continue;
+      }
       gaps.push({
         id: newId(8), category: "missing", property: "text", expected: `"${labelFor(dn)}"`, actual: "not found",
         severity: (dn.style.fontSize ?? 0) >= 20 ? "high" : "medium", designNodeId: dn.id, designNodeName: dn.name,

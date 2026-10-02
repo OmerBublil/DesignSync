@@ -88,13 +88,16 @@ export function matchNodes(design: DesignNode[], dom: DomNode[]): Match[] {
     }
   }
 
+  // Greedy one-to-one assignment. A DOM element may be used once as a text
+  // layer AND once as a shape (e.g. a button: its label + its background).
   candidates.sort((a, b) => b.score - a.score);
-  const usedDesign = new Set<string>(), usedDom = new Set<string>();
+  const usedDesign = new Set<string>();
+  const usedDom = { text: new Set<string>(), geometry: new Set<string>(), ai: new Set<string>() };
   const matches: Match[] = [];
   for (const c of candidates) {
-    if (usedDesign.has(c.designId) || usedDom.has(c.domId)) continue;
+    if (usedDesign.has(c.designId) || usedDom[c.method].has(c.domId)) continue;
     usedDesign.add(c.designId);
-    usedDom.add(c.domId);
+    usedDom[c.method].add(c.domId);
     matches.push({ ...c, score: Math.round(c.score * 1000) / 1000 });
   }
   return matches;

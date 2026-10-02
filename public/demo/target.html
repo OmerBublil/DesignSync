@@ -1,0 +1,41 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>Lumen — Target design</title>
+<link rel="stylesheet" href="./lumen.css" />
+<style>
+  /* The "design" values (what the designer drew in Figma) */
+  :root { --brand: #4f46e5; --ink: #0f172a; --muted: #475569; --card-pad: 32px; --grid-gap: 24px; }
+  .hero h1 { font-size: 56px; font-weight: 700; line-height: 64px; letter-spacing: -1px; }
+  .btn-primary { border-radius: 12px; }
+  .cta h2 { letter-spacing: -0.5px; }
+  .nav-links { gap: 32px; }
+</style>
+</head>
+<body>
+  <header class="nav">
+    <div class="logo">Lumen</div>
+    <nav class="nav-links"><a href="#">Product</a><a href="#">Pricing</a><a href="#">Customers</a><a href="#">Docs</a></nav>
+    <a class="btn btn-ghost" href="#">Sign in</a>
+  </header>
+  <section class="hero">
+    <span class="eyebrow">New · Realtime analytics</span>
+    <h1>Ship insights your whole team can trust</h1>
+    <p class="lead">Lumen turns raw product events into clear, beautiful dashboards in minutes — no SQL, no data team required.</p>
+    <div class="actions"><a class="btn btn-primary" href="#">Start free trial</a><a class="btn btn-secondary" href="#">Book a demo</a></div>
+  </section>
+  <section class="features">
+    <article class="card"><div class="icon"></div><h3>Instant dashboards</h3><p>Connect a source and get a live dashboard generated automatically.</p></article>
+    <article class="card"><div class="icon"></div><h3>Smart alerts</h3><p>Get notified the moment a metric moves outside its normal range.</p></article>
+    <article class="card"><div class="icon"></div><h3>Team workspaces</h3><p>Share views, comment on charts and keep everyone aligned.</p></article>
+  </section>
+  <section class="cta">
+    <h2>Ready to see your product clearly?</h2>
+    <p>Join 4,000+ teams building with Lumen.</p>
+    <a class="btn btn-light" href="#">Get started — it's free</a>
+  </section>
+  <footer class="footer">© 2026 Lumen Analytics, Inc.</footer>
+</body>
+</html>
