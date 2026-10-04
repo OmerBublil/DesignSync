@@ -109,9 +109,18 @@ export async function runScan({ project, breakpointId, withChanges, refreshDesig
   if (capture.width > viewport.width + 2) warnings.push("The live page scrolls horizontally at this width (overflow).");
 
   // ---- 3. Match + diff ----
-  const matches = matchNodes(designNodes, capture.nodes);
-  const gaps = computeGaps(designNodes, capture.nodes, matches);
-  const pix = pixelDiff(designPng, capture.screenshot);
+  const ignoreContent = !!project.ignoreContent;
+  const matches = matchNodes(designNodes, capture.nodes, { ignoreContent });
+  const gaps = computeGaps(designNodes, capture.nodes, matches, { ignoreContent });
+  // Copy and photos are content: keep them out of the pixel score when they may differ.
+  const contentMask = ignoreContent
+    ? [
+        ...designNodes.filter((n) => n.meaningful && (n.type === "TEXT" || n.type === "IMAGE")).map((n) => n.box),
+        ...capture.nodes.filter((n) => n.isImage).map((n) => n.box),
+        ...capture.nodes.filter((n) => n.text).map((n) => n.textBox ?? n.box),
+      ]
+    : [];
+  const pix = pixelDiff(designPng, capture.screenshot, undefined, contentMask);
   if (Math.abs(designHeight - capture.height) > 40) {
     warnings.push(`Page height differs: design ${Math.round(designHeight)}px vs live ${Math.round(capture.height)}px.`);
   }

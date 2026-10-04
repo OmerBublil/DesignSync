@@ -437,6 +437,14 @@ export default function Workbench({ projectId }: { projectId: string }) {
                 <Settings2 className="size-3.5" />
               </button>
             </div>
+            <button
+              onClick={async () => setProject(await api.updateProject(project.id, { ignoreContent: !project.ignoreContent }))}
+              title={project.ignoreContent
+                ? "Design only: copy and photos may differ from the design (CMS content). Re-scan to apply."
+                : "Copy changes count as gaps. Click to compare design only. Re-scan to apply."}
+              className={cx("h-7 px-2 rounded-lg border text-[11px]", project.ignoreContent ? "border-sky-400/40 text-sky-200 bg-sky-400/10" : "border-line text-muted")}>
+              {project.ignoreContent ? "Design only" : "Design + content"}
+            </button>
             {breakpoints.length > 1 && (
               <button onClick={() => setScopeToBp(!scopeToBp)}
                 title="Where new edits apply"

@@ -63,7 +63,8 @@ export interface Match {
   designId: string;
   domId: string;
   score: number;
-  method: "text" | "geometry" | "ai";
+  /** "slot": a text layer paired by role and place, not by its words (content-agnostic projects). */
+  method: "text" | "geometry" | "ai" | "slot";
 }
 
 export type GapCategory =
@@ -196,6 +197,13 @@ export interface Project {
    * headers. Not part of the change set and never shipped in a PR.
    */
   captureCss?: string;
+  /**
+   * Compare design, not content: copy and photos come from a CMS and are
+   * allowed to differ. Text layers are paired by role and position instead of
+   * by their words, copy changes aren't reported, and text / image areas are
+   * left out of the pixel diff. Typography, sizes, spacing and colors still are.
+   */
+  ignoreContent?: boolean;
   lastScanByBreakpoint?: Record<string, string>;
   scanHistory?: ScanSummary[];
   pullRequests: { url: string; number: number; createdAt: string }[];

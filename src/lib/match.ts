@@ -49,7 +49,12 @@ export const domTextBox = (d: DomNode) => d.textBox ?? d.box;
 
 interface Candidate { designId: string; domId: string; score: number; method: Match["method"] }
 
-export function matchNodes(design: DesignNode[], dom: DomNode[]): Match[] {
+export interface MatchOptions {
+  /** Pair leftover text layers by role and place when the copy differs (see Project.ignoreContent). */
+  ignoreContent?: boolean;
+}
+
+export function matchNodes(design: DesignNode[], dom: DomNode[], opts: MatchOptions = {}): Match[] {
   const candidates: Candidate[] = [];
   const domText = dom.filter((d) => d.text);
   const domTextNorm = new Map(domText.map((d) => [d.id, normText(d.text)]));
@@ -92,7 +97,7 @@ export function matchNodes(design: DesignNode[], dom: DomNode[]): Match[] {
   // layer AND once as a shape (e.g. a button: its label + its background).
   candidates.sort((a, b) => b.score - a.score);
   const usedDesign = new Set<string>();
-  const usedDom = { text: new Set<string>(), geometry: new Set<string>(), ai: new Set<string>() };
+  const usedDom = { text: new Set<string>(), geometry: new Set<string>(), ai: new Set<string>(), slot: new Set<string>() };
   const matches: Match[] = [];
   for (const c of candidates) {
     if (usedDesign.has(c.designId) || usedDom[c.method].has(c.domId)) continue;
@@ -100,5 +105,63 @@ export function matchNodes(design: DesignNode[], dom: DomNode[]): Match[] {
     usedDom[c.method].add(c.domId);
     matches.push({ ...c, score: Math.round(c.score * 1000) / 1000 });
   }
+  if (opts.ignoreContent) matches.push(...matchTextSlots(design, dom, matches, usedDesign, usedDom.text));
   return matches;
+}
+
+/**
+ * Content-agnostic pass: text layers whose words differ from the live copy are
+ * paired with the live text that plays the same role — about the same font
+ * size and weight, at the spot where the design puts it. "Where" is predicted
+ * from the nearest already-matched neighbour, so a section that is shifted as
+ * a whole (a taller block above it) still pairs up.
+ */
+export function matchTextSlots(
+  design: DesignNode[], dom: DomNode[], matches: Match[], usedDesign: Set<string>, usedDomText: Set<string>
+): Match[] {
+  const designById = new Map(design.map((n) => [n.id, n]));
+  const domById = new Map(dom.map((n) => [n.id, n]));
+  const anchors = matches
+    .map((m) => ({ dn: designById.get(m.designId)!, d: domById.get(m.domId)! }))
+    .filter((a) => a.dn && a.d);
+  const freeDom = dom.filter((d) => d.text && !usedDomText.has(d.id));
+  const candidates: Candidate[] = [];
+
+  for (const dn of design) {
+    if (!dn.meaningful || dn.type !== "TEXT" || !dn.text || usedDesign.has(dn.id)) continue;
+    // Shift of the nearest matched neighbour, by vertical then horizontal distance.
+    let shift = { x: 0, y: 0 }, best = Infinity;
+    for (const a of anchors) {
+      const dd = Math.abs(center(a.dn.box).y - center(dn.box).y) * 2 + Math.abs(center(a.dn.box).x - center(dn.box).x);
+      if (dd < best) {
+        best = dd;
+        const live = a.d.textBox && a.dn.type === "TEXT" ? a.d.textBox : a.d.box;
+        shift = { x: live.x - a.dn.box.x, y: live.y - a.dn.box.y };
+      }
+    }
+    const expected: Box = { ...dn.box, x: dn.box.x + shift.x, y: dn.box.y + shift.y };
+    const fs = dn.style.fontSize ?? 16;
+    for (const d of freeDom) {
+      const live = domTextBox(d);
+      const fsLive = d.style.fontSize ?? 16;
+      const sizeSim = 1 - Math.min(1, Math.abs(fs - fsLive) / fs);
+      if (sizeSim < 0.6) continue;
+      // Tops line up even when different copy wraps to a different number of lines.
+      const gap = Math.hypot(expected.x + expected.width / 2 - (live.x + live.width / 2), expected.y - live.y);
+      if (gap > 160) continue;
+      const weightSim = 1 - Math.min(1, Math.abs((dn.style.fontWeight ?? 400) - (d.style.fontWeight ?? 400)) / 400);
+      const score = 0.55 * Math.exp(-gap / 60) + 0.3 * sizeSim + 0.15 * weightSim;
+      if (score < 0.5) continue;
+      candidates.push({ designId: dn.id, domId: d.id, score, method: "slot" });
+    }
+  }
+  candidates.sort((a, b) => b.score - a.score);
+  const out: Match[] = [];
+  for (const c of candidates) {
+    if (usedDesign.has(c.designId) || usedDomText.has(c.domId)) continue;
+    usedDesign.add(c.designId);
+    usedDomText.add(c.domId);
+    out.push({ ...c, score: Math.round(c.score * 1000) / 1000 });
+  }
+  return out;
 }

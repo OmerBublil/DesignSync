@@ -28,8 +28,36 @@ function labelFor(dn: DesignNode): string {
   return dn.name;
 }
 
+/**
+ * Centres of the first and last line of a text block. Figma boxes span whole
+ * line boxes (line-height), the live text box spans glyph areas, so compare
+ * line centres. Used when copy may differ and wrap to another number of lines.
+ */
+function lineCenters(dn: DesignNode, d: DomNode) {
+  const live = domTextBox(d);
+  const lhD = dn.style.lineHeight || (dn.style.fontSize ?? 16) * 1.2;
+  const fsL = d.style.fontSize ?? 16;
+  const lhL = d.style.lineHeight || fsL * 1.2;
+  const lines = Math.max(1, Math.round((live.height - fsL * 1.2) / lhL) + 1);
+  const glyph = Math.max(1, live.height - (lines - 1) * lhL);
+  return {
+    design: { first: dn.box.y + lhD / 2, last: dn.box.y + dn.box.height - lhD / 2 },
+    live: { first: live.y + glyph / 2, last: live.y + live.height - glyph / 2 },
+  };
+}
+
 /** Offset between design and live position for a matched pair (design - live). */
-function positionDelta(dn: DesignNode, d: DomNode) {
+function positionDelta(dn: DesignNode, d: DomNode, ignoreContent = false) {
+  if (dn.type === "TEXT" && ignoreContent) {
+    const live = domTextBox(d);
+    const align = dn.style.textAlign ?? "left";
+    let dx: number;
+    if (align === "center") dx = dn.box.x + dn.box.width / 2 - (live.x + live.width / 2);
+    else if (align === "right") dx = dn.box.x + dn.box.width - (live.x + live.width);
+    else dx = dn.box.x - live.x;
+    const c = lineCenters(dn, d);
+    return { dx, dy: c.design.first - c.live.first };
+  }
   if (dn.type === "TEXT") {
     const live = domTextBox(d);
     const align = dn.style.textAlign ?? "left";
@@ -43,7 +71,13 @@ function positionDelta(dn: DesignNode, d: DomNode) {
   return { dx: dn.box.x - d.box.x, dy: dn.box.y - d.box.y };
 }
 
-export function computeGaps(design: DesignNode[], dom: DomNode[], matches: Match[]): Gap[] {
+export interface GapOptions {
+  /** Copy may differ from the design (CMS content): see Project.ignoreContent. */
+  ignoreContent?: boolean;
+}
+
+export function computeGaps(design: DesignNode[], dom: DomNode[], matches: Match[], opts: GapOptions = {}): Gap[] {
+  const ignoreContent = !!opts.ignoreContent;
   const designById = new Map(design.map((n) => [n.id, n]));
   const domById = new Map(dom.map((n) => [n.id, n]));
   const matchByDesign = new Map(matches.map((m) => [m.designId, m]));
@@ -59,12 +93,19 @@ export function computeGaps(design: DesignNode[], dom: DomNode[], matches: Match
   for (const m of matches) {
     const dn = designById.get(m.designId), d = domById.get(m.domId);
     if (!dn || !d) continue;
-    const o = positionDelta(dn, d);
+    const o = positionDelta(dn, d, ignoreContent);
     offsets.set(dn.id, o);
+    // With content allowed to differ, what follows a text block moves with its
+    // last line (longer copy wraps further) — that push isn't a layout gap.
+    const textBottom = () => {
+      if (!ignoreContent) return o.dy;
+      const c = lineCenters(dn, d);
+      return c.design.last - c.live.last;
+    };
     drift.set(
       dn.id,
       dn.type === "TEXT"
-        ? { right: o.dx, bottom: o.dy }
+        ? { right: o.dx, bottom: textBottom() }
         : { right: dn.box.x + dn.box.width - (d.box.x + d.box.width), bottom: dn.box.y + dn.box.height - (d.box.y + d.box.height) }
     );
   }
@@ -267,12 +308,13 @@ export function computeGaps(design: DesignNode[], dom: DomNode[], matches: Match
     if (!dn.meaningful || matchByDesign.has(dn.id)) continue;
     if (dn.type === "TEXT") {
       // Is there unmatched live text in the same spot? Then the copy changed.
-      const usedDom = new Set(matches.filter((m) => m.method === "text").map((m) => m.domId));
+      const usedDom = new Set(matches.filter((m) => m.method === "text" || m.method === "slot").map((m) => m.domId));
       const near = dom
         .filter((d) => d.text && !usedDom.has(d.id))
         .map((d) => ({ d, dist: Math.hypot(dn.box.x - domTextBox(d).x, dn.box.y - domTextBox(d).y) }))
         .filter((x) => x.dist < 120 && Math.abs((x.d.style.fontSize ?? 0) - (dn.style.fontSize ?? 0)) <= 4)
         .sort((a, b) => a.dist - b.dist)[0];
+      if (near && ignoreContent) continue; // different copy in the same spot: content, not design
       if (near) {
         gaps.push({
           id: newId(8), category: "other", property: "text content", expected: `"${dn.text}"`,

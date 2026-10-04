@@ -28,6 +28,8 @@ interface PageEntry {
 }
 interface Mapping {
   fileKey: string; siteBase: string; namePrefix?: string; repo?: string; baseBranch?: string; pages: PageEntry[];
+  /** Compare design only — copy and photos come from a CMS (Project.ignoreContent). */
+  ignoreContent?: boolean;
   /** CSS applied while capturing every page (flatten sticky / parallax effects). Pages can add their own. */
   captureCss?: string;
   /** Reusable path fragments: "{search}" in a path is replaced by vars.search (vars may nest). */
@@ -126,6 +128,7 @@ async function main() {
     project.repo = project.repo ?? parseRepo(mapping.repo, mapping.baseBranch);
     project.steps = plan.page.steps;
     project.captureArea = plan.page.area;
+    project.ignoreContent = mapping.ignoreContent;
     project.captureCss = [mapping.captureCss, plan.page.captureCss].filter(Boolean).join("\n") || undefined;
 
     for (const bp of plan.breakpoints) {
