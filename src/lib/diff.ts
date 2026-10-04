@@ -3,6 +3,7 @@
 import { colorDistance, cssToHex } from "./color";
 import { domTextBox } from "./match";
 import { newId } from "./store";
+import { sectionOffsets, type SectionPair } from "./sections";
 import type { DesignNode, DomNode, Gap, Match, Severity } from "./types";
 
 const TOL = { pos: 2, size: 2, font: 0.5, lh: 1, ls: 0.25, radius: 1, pad: 2, color: 3 };
@@ -74,6 +75,12 @@ function positionDelta(dn: DesignNode, d: DomNode, ignoreContent = false) {
 export interface GapOptions {
   /** Copy may differ from the design (CMS content): see Project.ignoreContent. */
   ignoreContent?: boolean;
+  /**
+   * Design sections paired with the live page (lib/sections.ts). Positions are
+   * then measured from each section's own top, and each section's height
+   * difference is reported once instead of shifting everything below it.
+   */
+  sections?: SectionPair[];
 }
 
 export function computeGaps(design: DesignNode[], dom: DomNode[], matches: Match[], opts: GapOptions = {}): Gap[] {
@@ -81,6 +88,17 @@ export function computeGaps(design: DesignNode[], dom: DomNode[], matches: Match
   const designById = new Map(design.map((n) => [n.id, n]));
   const domById = new Map(dom.map((n) => [n.id, n]));
   const matchByDesign = new Map(matches.map((m) => [m.designId, m]));
+  const sectionShift = opts.sections ? sectionOffsets(design, opts.sections) : new Map<string, number>();
+  const sectionOf = new Map<string, number>();
+  if (opts.sections) {
+    const memberOf = new Map<string, number>();
+    opts.sections.forEach((s) => s.members.forEach((m) => memberOf.set(m, s.index)));
+    for (const n of design) {
+      let cur: DesignNode | undefined = n;
+      while (cur && !memberOf.has(cur.id)) cur = cur.parentId ? designById.get(cur.parentId) : undefined;
+      if (cur) sectionOf.set(n.id, memberOf.get(cur.id)!);
+    }
+  }
   const gaps: Gap[] = [];
 
   // ---- Flow-aware position analysis ----
@@ -121,12 +139,15 @@ export function computeGaps(design: DesignNode[], dom: DomNode[], matches: Match
     const own = offsets.get(dn.id)!;
     const anc = ancestorOf.get(dn.id)!;
     const ancNode = designById.get(anc);
-    const ancOff = offsets.get(anc) ?? { dx: 0, dy: 0 };
+    // Top-level elements are measured from their section's top, not the page's:
+    // a taller section above must not show up as an offset of everything below.
+    const ancOff = offsets.get(anc) ?? { dx: 0, dy: anc === "root" ? -(sectionShift.get(dn.id) ?? 0) : 0 };
     const ancDom = ancNode ? domById.get(matchByDesign.get(anc)!.domId) : undefined;
     const padDiff = (side: "paddingTop" | "paddingLeft") =>
       ancNode?.style[side] !== undefined && ancDom ? (ancNode.style[side] ?? 0) - (ancDom.style[side] ?? 0) : 0;
     const siblings = [...offsets.keys()]
       .filter((id) => id !== dn.id && ancestorOf.get(id) === anc)
+      .filter((id) => anc !== "root" || !sectionOf.size || sectionOf.get(id) === sectionOf.get(dn.id))
       .map((id) => designById.get(id)!)
       // ignore my own descendants / ancestors-in-chain
       .filter((n) => !isInside(n.box, dn.box) && !isInside(dn.box, n.box));
@@ -165,7 +186,10 @@ export function computeGaps(design: DesignNode[], dom: DomNode[], matches: Match
     const push = (g: Omit<Gap, keyof typeof base | "id">) => gaps.push({ id: newId(8), ...base, ...g });
 
     // ---- Position (relative to the parent's own shift) ----
-    const { dx, dy } = residualOffset(dn);
+    // A section that couldn't be located on the live page has no frame of
+    // reference: its own section gap says so; don't guess offsets inside it.
+    const unplaced = sectionOf.has(dn.id) && !sectionShift.has(dn.id);
+    const { dx, dy } = unplaced ? { dx: 0, dy: 0 } : residualOffset(dn);
     if (Math.abs(dx) > TOL.pos || Math.abs(dy) > TOL.pos) {
       const mag = Math.max(Math.abs(dx), Math.abs(dy));
       push({
@@ -301,6 +325,31 @@ export function computeGaps(design: DesignNode[], dom: DomNode[], matches: Match
         });
       }
     }
+  }
+
+  // ---- Section heights: one gap per section instead of a cascade of offsets ----
+  for (const s of opts.sections ?? []) {
+    if (!s.live) {
+      gaps.push({
+        id: newId(8), category: "missing", property: "section", expected: s.name, actual: "not located",
+        severity: "medium", designNodeId: s.members[0], designNodeName: s.name, label: `Section: ${s.name}`,
+        suggestions: [], source: "engine", status: "open",
+        explanation: "None of this section's content could be matched on the live page (it may be missing, or show only " +
+          "an image). Its height can't be compared; check it in Before / after.",
+      });
+      continue;
+    }
+    const dh = s.design.bottom - s.design.top, lh = s.live.bottom - s.live.top;
+    const diff = lh - dh;
+    if (Math.abs(diff) <= 8) continue;
+    gaps.push({
+      id: newId(8), category: "size", property: "section height", expected: px(dh), actual: px(lh), delta: r1(Math.abs(diff)),
+      severity: sevBy(Math.abs(diff), 40, 12), designNodeId: s.members[0], designNodeName: s.name,
+      domNodeId: s.domNodeId, selector: s.selector, label: `Section: ${s.name}`, suggestions: [],
+      explanation: `This section is ${Math.abs(Math.round(diff))}px ${diff < 0 ? "shorter" : "taller"} than the design. ` +
+        "Fix it from its content (spacing, image or card sizes), not with an offset — sections below are compared from their own top.",
+      source: "engine", status: "open",
+    });
   }
 
   // ---- Missing elements: meaningful design layers with no live counterpart ----

@@ -7,6 +7,7 @@ import { changesToCss, computeGaps } from "./diff";
 import { extractRootFromJson, fetchFigmaFrame, figmaToDesignNodes } from "./figma";
 import { matchNodes } from "./match";
 import { clipToViewport, resolveArea, resolveSteps } from "./steps";
+import { alignSections, alignedLivePng, liveBoxToDesign, sectionSummary, shiftDesignToLive } from "./sections";
 import { cropPng, pixelDiff, pngSize } from "./pixel";
 import { fidelityScore } from "./score";
 import { newId, readAsset, saveAsset, saveScan, saveScanFile, updateProject } from "./store";
@@ -110,17 +111,34 @@ export async function runScan({ project, breakpointId, withChanges, refreshDesig
 
   // ---- 3. Match + diff ----
   const ignoreContent = !!project.ignoreContent;
-  const matches = matchNodes(designNodes, capture.nodes, { ignoreContent });
-  const gaps = computeGaps(designNodes, capture.nodes, matches, { ignoreContent });
+  // Off-canvas carousel slides and stray layers beside the frame aren't on
+  // screen in either version; pairing them only produces sideways "offsets".
+  const onScreen = (b: { x: number; width: number }, w: number) => b.x < w - 1 && b.x + b.width > 1;
+  designNodes = designNodes.filter((n) => n.depth === 0 || onScreen(n.box, designWidth));
+  capture.nodes = capture.nodes.filter((n) => onScreen(n.box, viewport.width));
+  let matches = matchNodes(designNodes, capture.nodes, { ignoreContent });
+  // Full pages are compared section by section (see lib/sections.ts).
+  const sections = area === "page" ? alignSections(designNodes, capture.nodes, matches) : [];
+  const usable = sections.filter((s) => s.live).length >= 2;
+  // Second pass with every section moved to where it sits live, so shapes and
+  // images pair with their counterpart rather than whatever is at the same
+  // absolute height.
+  if (usable) matches = matchNodes(shiftDesignToLive(designNodes, sections), capture.nodes, { ignoreContent });
+  const gaps = computeGaps(designNodes, capture.nodes, matches, { ignoreContent, sections: usable ? sections : undefined });
   // Copy and photos are content: keep them out of the pixel score when they may differ.
+  const toGrid = (box: { x: number; y: number; width: number; height: number }) =>
+    usable ? liveBoxToDesign(box, sections) : box;
   const contentMask = ignoreContent
     ? [
         ...designNodes.filter((n) => n.meaningful && (n.type === "TEXT" || n.type === "IMAGE")).map((n) => n.box),
-        ...capture.nodes.filter((n) => n.isImage).map((n) => n.box),
-        ...capture.nodes.filter((n) => n.text).map((n) => n.textBox ?? n.box),
-      ]
+        ...capture.nodes.filter((n) => n.isImage).map((n) => toGrid(n.box)),
+        ...capture.nodes.filter((n) => n.text).map((n) => toGrid(n.textBox ?? n.box)),
+      ].filter((b): b is NonNullable<typeof b> => !!b)
     : [];
-  const pix = pixelDiff(designPng, capture.screenshot, undefined, contentMask);
+  // Compare against the live page re-stacked onto the design's sections, so a
+  // shorter section shows up once, as grey, instead of shifting all below it.
+  const alignedPng = usable ? alignedLivePng(capture.screenshot, pngSize(designPng), sections) : undefined;
+  const pix = pixelDiff(designPng, alignedPng ?? capture.screenshot, undefined, contentMask);
   if (Math.abs(designHeight - capture.height) > 40) {
     warnings.push(`Page height differs: design ${Math.round(designHeight)}px vs live ${Math.round(capture.height)}px.`);
   }
@@ -140,11 +158,14 @@ export async function runScan({ project, breakpointId, withChanges, refreshDesig
     matches,
     gaps,
     mismatchPercent: pix.percent,
+    sections: usable ? sectionSummary(sections) : undefined,
+    aligned: !!alignedPng,
     warnings,
   };
 
   await saveScanFile(scan.id, "design.png", designPng);
   await saveScanFile(scan.id, "site.png", capture.screenshot);
+  if (alignedPng) await saveScanFile(scan.id, "site-aligned.png", alignedPng);
   await saveScanFile(scan.id, "diff.png", pix.diffPng);
   await saveScan(scan);
   await updateProject(project.id, (p) => {

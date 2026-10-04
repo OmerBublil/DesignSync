@@ -333,6 +333,8 @@ export default function Workbench({ projectId }: { projectId: string }) {
       { id: "design", label: "Design", url: scanImage(scan.id, "design.png") },
       { id: "live", label: scan.withChanges ? "Live + fixes" : "Live", url: scanImage(scan.id, "site.png") },
     ];
+    // Live re-stacked onto the design's sections: compare a section with its own design section.
+    if (scan.aligned) out.splice(1, 0, { id: "aligned", label: "Live, aligned by section", url: scanImage(scan.id, "site-aligned.png") });
     const original = history.find((h) => !h.withChanges && h.scanId !== scan.id);
     if (original) out.push({ id: "before", label: "Before (first scan)", url: scanImage(original.scanId, "site.png") });
     const fixed = [...history].reverse().find((h) => h.withChanges && h.scanId !== scan.id);

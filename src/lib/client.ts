@@ -70,4 +70,4 @@ export const cropUrl = (scanId: string, gapId: string, which: "design" | "live")
   `/api/scans/${scanId}/crop?gap=${encodeURIComponent(gapId)}&which=${which}`;
 export const reportUrl = (scanId: string) => `/api/scans/${scanId}/report`;
 
-export const scanImage = (scanId: string, name: "design.png" | "site.png" | "diff.png") => `/api/scans/${scanId}/files/${name}`;
+export const scanImage = (scanId: string, name: "design.png" | "site.png" | "site-aligned.png" | "diff.png") => `/api/scans/${scanId}/files/${name}`;

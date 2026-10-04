@@ -233,6 +233,10 @@ export interface Scan {
   matches: Match[];
   gaps: Gap[];
   mismatchPercent: number;
+  /** Design sections and where they landed on the live page (full-page scans). */
+  sections?: { name: string; designTop: number; designHeight: number; liveTop: number | null; liveHeight: number | null; selector?: string }[];
+  /** True when the pixel diff compared section-aligned images (site-aligned.png). */
+  aligned?: boolean;
   review?: AiReview;
   warnings: string[];
 }
