@@ -9,6 +9,7 @@
 //   — frame values are Figma node ids ("27:1874"); steps are documented in src/lib/steps.ts.
 // Frames are fetched in batches (few API calls) and cached as project assets, so
 // later scans don't touch the Figma API. Paths containing <placeholders> are skipped.
+import { loadEnvConfig } from "@next/env";
 import { readFileSync } from "fs";
 import { assetName } from "../src/lib/breakpoints";
 import { fetchFigmaFrames } from "../src/lib/figma";
@@ -35,6 +36,9 @@ const BP_DEFAULTS: Record<"mobile" | "tablet" | "desktop", { name: string; width
   tablet: { name: "Tablet", width: 834 },
   desktop: { name: "Desktop", width: 1440 },
 };
+
+// Same env files as `next dev` (.env.local → FIGMA_TOKEN).
+loadEnvConfig(process.cwd());
 
 const args = process.argv.slice(2);
 const file = args.find((a) => !a.startsWith("--"));
