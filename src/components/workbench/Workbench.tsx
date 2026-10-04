@@ -313,8 +313,8 @@ export default function Workbench({ projectId }: { projectId: string }) {
   const proxySrc = useMemo(
     () =>
       project
-        ? `/api/proxy?url=${encodeURIComponent(project.siteUrl)}` +
-          (hasSteps ? `&project=${project.id}&bp=${encodeURIComponent(bp?.id ?? "")}` : "")
+        ? `/api/proxy?url=${encodeURIComponent(project.siteUrl)}&project=${project.id}` +
+          (hasSteps ? `&bp=${encodeURIComponent(bp?.id ?? "")}` : "")
         : "",
     // Reload only when the page or its steps change, not on every project save.
     // eslint-disable-next-line react-hooks/exhaustive-deps
