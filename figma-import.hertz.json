@@ -5,7 +5,7 @@
   "namePrefix": "Hertz · ",
   "repo": "MoveoTech/hertz-app",
   "baseBranch": "main",
-  "captureCss": "/* Sticky parallax image sections (sections.sticky-image) are taller than the screen so the image can stay put while content scrolls over it. A static frame draws image-then-content: collapse the section to its image. */ section:has(> .sticky.h-screen){height:auto!important} section:has(> .sticky.h-screen) > .sticky{position:relative!important}",
+  "captureCss": "/* Sticky parallax image sections (sections.sticky-image) are taller than the screen so the image can stay put while content scrolls over it. A static frame draws image-then-content: collapse the section to its image. */ section:has(> .sticky.h-screen){height:auto!important;min-height:0!important} section:has(> .sticky.h-screen) > .sticky{position:relative!important}",
   "pages": [
     {
       "name": "Home",
