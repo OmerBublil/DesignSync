@@ -98,7 +98,7 @@ export async function runScan({ project, breakpointId, withChanges, refreshDesig
   const overrideCss = withChanges ? changesToCss(project.changes) : undefined;
   const area = resolveArea(project);
   const capture = await captureSite({
-    url: project.siteUrl, viewport, overrideCss, steps: resolveSteps(project, bp), area,
+    url: project.siteUrl, viewport, overrideCss, steps: resolveSteps(project, bp), area, captureCss: project.captureCss,
   });
   if (area === "viewport") {
     // Popups: compare the visible screen only (the page under the overlay is out of scope).

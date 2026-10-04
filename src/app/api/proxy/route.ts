@@ -40,6 +40,10 @@ export async function GET(req: Request) {
     const project = await getProject(projectId);
     const steps = project ? resolveSteps(project, findBreakpoint(project, new URL(req.url).searchParams.get("bp"))) : [];
     if (steps.length) script += `<script data-designsync-steps>${stepsReplayScript(steps)}</script>`;
+    // Same scroll-effect flattening as the scan, so the preview lines up with the overlay.
+    if (project?.captureCss) {
+      script = `<style data-designsync-capture>${project.captureCss.replace(/<\/style/gi, "<\\/style")}</style>` + script;
+    }
   }
   html = /<\/body>/i.test(html) ? html.replace(/<\/body>(?![\s\S]*<\/body>)/i, `${script}</body>`) : html + script;
 

@@ -38,11 +38,13 @@ export interface CaptureOptions {
   steps?: CaptureStep[];
   /** "viewport" captures one screen (popups); "page" the full scrolling page. */
   area?: CaptureArea;
+  /** Project capture CSS (see Project.captureCss), applied before anything else is measured. */
+  captureCss?: string;
 }
 
 const FREEZE_CSS = `*,*::before,*::after{animation-duration:0s!important;animation-delay:0s!important;transition:none!important;caret-color:transparent!important;scroll-behavior:auto!important}`;
 
-export async function captureSite({ url, viewport, overrideCss, steps = [], area = "page" }: CaptureOptions): Promise<CaptureResult> {
+export async function captureSite({ url, viewport, overrideCss, steps = [], area = "page", captureCss }: CaptureOptions): Promise<CaptureResult> {
   const browser = await getBrowser();
   const context = await browser.newContext({ viewport, deviceScaleFactor: 1 });
   const page = await context.newPage();
@@ -53,7 +55,8 @@ export async function captureSite({ url, viewport, overrideCss, steps = [], area
       // Some sites never reach network idle (analytics, websockets) — fall back.
       await page.goto(url, { waitUntil: "load", timeout: 30000 });
     }
-    await page.addStyleTag({ content: FREEZE_CSS + (overrideCss ?? "") });
+    // Capture CSS first, so the change set (overrideCss) still wins where both apply.
+    await page.addStyleTag({ content: FREEZE_CSS + (captureCss ?? "") + (overrideCss ?? "") });
     // Scroll through the page to trigger lazy-loaded content, then return to top.
     await page.evaluate(async () => {
       const step = window.innerHeight;

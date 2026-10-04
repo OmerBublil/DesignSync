@@ -24,9 +24,12 @@ interface PageEntry {
   steps?: CaptureStep[]; mobileSteps?: CaptureStep[]; tabletSteps?: CaptureStep[]; desktopSteps?: CaptureStep[];
   /** "viewport" for popups / overlays: compare one screen instead of the whole page. */
   area?: CaptureArea;
+  captureCss?: string;
 }
 interface Mapping {
   fileKey: string; siteBase: string; namePrefix?: string; repo?: string; baseBranch?: string; pages: PageEntry[];
+  /** CSS applied while capturing every page (flatten sticky / parallax effects). Pages can add their own. */
+  captureCss?: string;
   /** Reusable path fragments: "{search}" in a path is replaced by vars.search (vars may nest). */
   vars?: Record<string, string>;
 }
@@ -123,10 +126,15 @@ async function main() {
     project.repo = project.repo ?? parseRepo(mapping.repo, mapping.baseBranch);
     project.steps = plan.page.steps;
     project.captureArea = plan.page.area;
+    project.captureCss = [mapping.captureCss, plan.page.captureCss].filter(Boolean).join("\n") || undefined;
 
     for (const bp of plan.breakpoints) {
       const frame = frames.get(bp.figmaNodeId!);
-      if (!frame) continue;
+      if (!frame) {
+        const prev = project.breakpoints?.find((b) => b.id === bp.id && b.figmaNodeId === bp.figmaNodeId);
+        if (prev) Object.assign(bp, { width: prev.width, height: prev.height });
+        continue;
+      }
       bp.width = Math.round(frame.root.absoluteBoundingBox?.width ?? bp.width);
       // Screen height for the capture viewport: the clipped frame's height, or the
       // frame itself when it is screen-sized (full-length frames keep the default).

@@ -190,6 +190,12 @@ export interface Project {
   /** Interactions that bring the page into the state the design shows. */
   steps?: CaptureStep[];
   captureArea?: CaptureArea;
+  /**
+   * CSS applied while capturing (and in the preview) to flatten scroll effects a
+   * static design frame can't show — sticky parallax images, scroll-linked
+   * headers. Not part of the change set and never shipped in a PR.
+   */
+  captureCss?: string;
   lastScanByBreakpoint?: Record<string, string>;
   scanHistory?: ScanSummary[];
   pullRequests: { url: string; number: number; createdAt: string }[];

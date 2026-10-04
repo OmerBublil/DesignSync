@@ -309,7 +309,7 @@ export default function Workbench({ projectId }: { projectId: string }) {
     }
   };
 
-  const hasSteps = !!(project?.steps?.length || project?.breakpoints?.some((b) => b.steps?.length));
+  const hasSteps = !!(project?.steps?.length || project?.breakpoints?.some((b) => b.steps?.length) || project?.captureCss);
   const proxySrc = useMemo(
     () =>
       project
