@@ -137,6 +137,23 @@ The repo ships a Figma plugin that recreates the demo design as real Figma layer
 
    You need `FIGMA_TOKEN` in `.env.local` for this.
 
+### Import a whole Figma file
+`npm run figma:import -- figma-import.hertz.json` creates one project per route from a mapping file (route → mobile / tablet / desktop frame ids). Frames are fetched in batches — a handful of API calls for the whole file — and cached, so scans don't touch the Figma API. `--dry-run` shows the plan, `--only=Home,Blog` limits it. Entries holding `<placeholders>` are skipped until filled in; `vars` hold shared path fragments (`{search}`).
+
+Screen-height frames whose content scrolls (a 375×812 mobile frame with a 8,000px page inside) are rendered at full height by compositing their sections, and the page is captured at the frame's screen height so `100vh` sections line up.
+
+### Intermediate states (popups, pickers, wizard steps)
+A mapping entry (or a project's JSON) can carry `steps` — interactions run before capture, with CSS selectors:
+`click`, `hover`, `fill` + `value`, `press` (+ `on`), `waitFor`, `wait` (ms), `scrollTo`. `mobileSteps` / `desktopSteps` override them per breakpoint. The same steps replay inside the workbench preview, so you edit the state you scanned. Use `"area": "viewport"` for popups and overlays: one screen is compared instead of the whole page.
+
+### Fixtures for data-driven pages
+Search results and checkout show live prices and inventory, which change between scans. The fixture proxy records the backend's responses once and replays them afterwards (server-side fetches included):
+```bash
+npm run fixtures -- --target=http://localhost:3002 --set=hertz          # port 3102, mode auto
+SERVER_API_URL=http://localhost:3102 NEXT_PUBLIC_SERVER_API_URL=http://localhost:3102 yarn dev   # in hertz-app
+```
+Modes: `auto` (replay, record misses), `replay` (never calls the backend), `record` (refresh), `pass`. `--ignore=requestId` drops volatile params from the match; `--delay=/rental/cars=8000` holds a response to capture a loading state. Fixtures live in `data/fixtures/<set>`.
+
 ### Scripts
 ```bash
 npm test              # unit tests (Vitest)
@@ -144,4 +161,6 @@ npm run typecheck     # TypeScript
 npm run demo:design   # regenerate the demo's design export from public/demo/target.html
 npm run engine:check  # run the full matching + gap pipeline on the demo in the terminal
 npm run figma:plugin  # regenerate the Figma plugin from the demo design export
+npm run figma:import  # bulk-import frames from a mapping file
+npm run fixtures      # record / replay backend API responses
 ```

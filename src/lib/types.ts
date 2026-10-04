@@ -129,6 +129,24 @@ export interface RepoRef {
 
 export type DesignSource = "figma" | "image" | "figma-json";
 
+/**
+ * One interaction run before capture (see lib/steps.ts). Selectors are CSS.
+ * - click / hover: element (nth match, default first)
+ * - fill: set a field's value; press: a key (optionally on an element)
+ * - waitFor: wait until visible; wait: milliseconds; scrollTo: bring into view
+ */
+export type CaptureStep =
+  | { click: string; nth?: number }
+  | { hover: string; nth?: number }
+  | { fill: string; value: string }
+  | { press: string; on?: string }
+  | { waitFor: string; timeout?: number }
+  | { wait: number }
+  | { scrollTo: string };
+
+/** "page": full scrolling page (default). "viewport": one screen — for popups and overlays. */
+export type CaptureArea = "page" | "viewport";
+
 /** A responsive breakpoint: one viewport width compared against one design frame. */
 export interface Breakpoint {
   id: string; // "desktop" | "tablet" | "mobile" | custom
@@ -136,6 +154,14 @@ export interface Breakpoint {
   width: number;
   /** Figma frame for this breakpoint (Figma projects). Desktop falls back to project.figma. */
   figmaNodeId?: string;
+  /**
+   * Screen height the design was drawn for (e.g. 812 for a 375×812 mobile frame
+   * whose content scrolls). The live page is captured with this viewport height
+   * so `100vh` sections match the design. Defaults to project.viewport.height.
+   */
+  height?: number;
+  /** Steps for this breakpoint only; replaces Project.steps (mobile and desktop UIs differ). */
+  steps?: CaptureStep[];
 }
 
 /** Lightweight record of a scan, kept on the project for history charts. */
@@ -161,6 +187,9 @@ export interface Project {
   changes: Change[];
   lastScanId?: string;
   breakpoints?: Breakpoint[];
+  /** Interactions that bring the page into the state the design shows. */
+  steps?: CaptureStep[];
+  captureArea?: CaptureArea;
   lastScanByBreakpoint?: Record<string, string>;
   scanHistory?: ScanSummary[];
   pullRequests: { url: string; number: number; createdAt: string }[];

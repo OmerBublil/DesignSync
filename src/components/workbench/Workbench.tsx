@@ -169,6 +169,9 @@ export default function Workbench({ projectId }: { projectId: string }) {
         case "ds:undo": undo(); break;
         case "ds:redo": redo(); break;
         case "ds:notfound": notify("That element is not on the live page (it may be missing)."); break;
+        case "ds:steps":
+          if (!m.ok) notify(`Preview steps stopped at step ${m.step}: ${m.error}`);
+          break;
       }
     };
     window.addEventListener("message", onMsg);
@@ -306,7 +309,17 @@ export default function Workbench({ projectId }: { projectId: string }) {
     }
   };
 
-  const proxySrc = useMemo(() => (project ? `/api/proxy?url=${encodeURIComponent(project.siteUrl)}` : ""), [project]);
+  const hasSteps = !!(project?.steps?.length || project?.breakpoints?.some((b) => b.steps?.length));
+  const proxySrc = useMemo(
+    () =>
+      project
+        ? `/api/proxy?url=${encodeURIComponent(project.siteUrl)}` +
+          (hasSteps ? `&project=${project.id}&bp=${encodeURIComponent(bp?.id ?? "")}` : "")
+        : "",
+    // Reload only when the page or its steps change, not on every project save.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [project?.id, project?.siteUrl, hasSteps, hasSteps ? bp?.id : null]
+  );
   const openGaps = useMemo(() => scan?.gaps.filter((g) => g.status === "open") ?? [], [scan]);
   const visibleChanges = useMemo(
     () => changes.filter((c) => !c.media || c.media === currentMedia),

@@ -6,7 +6,8 @@ import { extractDesignFromImage } from "./claude";
 import { changesToCss, computeGaps } from "./diff";
 import { extractRootFromJson, fetchFigmaFrame, figmaToDesignNodes } from "./figma";
 import { matchNodes } from "./match";
-import { pixelDiff, pngSize } from "./pixel";
+import { clipToViewport, resolveArea, resolveSteps } from "./steps";
+import { cropPng, pixelDiff, pngSize } from "./pixel";
 import { fidelityScore } from "./score";
 import { newId, readAsset, saveAsset, saveScan, saveScanFile, updateProject } from "./store";
 import type { DesignNode, Project, Scan } from "./types";
@@ -26,6 +27,7 @@ export async function runScan({ project, breakpointId, withChanges, refreshDesig
   let designNodes: DesignNode[];
   let designPng: Buffer;
   let designWidth: number, designHeight: number;
+  let unclippedScreen: number | undefined;
 
   // Uploaded / cached design assets for this breakpoint.
   const cachedPng = (await readAsset(project.id, assetName(bp.id, "design.png"))) ?? undefined;
@@ -48,9 +50,16 @@ export async function runScan({ project, breakpointId, withChanges, refreshDesig
       if (!nodeId && bp.id !== "desktop") {
         throw new Error(`No Figma frame set for ${bp.name}. Add its frame link in Breakpoints, or upload a plugin export.`);
       }
-      const fetched = await fetchFigmaFrame({ ...project.figma, nodeId });
+      const fetched = await fetchFigmaFrame({ ...project.figma, nodeId }, { keepClipped: resolveArea(project) === "viewport" });
       root = fetched.root;
       png = fetched.png;
+      if (fetched.unclipped) {
+        unclippedScreen = fetched.unclipped.frameHeight;
+        warnings.push(
+          `The Figma frame is ${fetched.unclipped.frameHeight}px tall but its content scrolls to ` +
+            `${fetched.unclipped.contentHeight}px — rendered the full page for comparison.`
+        );
+      }
       await saveAsset(project.id, assetName(bp.id, "figma.json"),
         Buffer.from(JSON.stringify({ nodes: { [fetched.nodeId]: { document: root } } })));
       await saveAsset(project.id, assetName(bp.id, "design.png"), png);
@@ -73,7 +82,10 @@ export async function runScan({ project, breakpointId, withChanges, refreshDesig
   }
 
   // The live page is rendered at the design's width so coordinates line up 1:1.
-  const viewport = { width: Math.round(designWidth) || bp.width, height: project.viewport.height };
+  // A viewport-only state's frame *is* the screen.
+  const screenHeight = bp.height ?? unclippedScreen ??
+    (resolveArea(project) === "viewport" ? Math.round(designHeight) : project.viewport.height);
+  const viewport = { width: Math.round(designWidth) || bp.width, height: screenHeight };
   const pngDims = pngSize(designPng);
   if (Math.abs(pngDims.width - viewport.width) > 2) {
     warnings.push(`Design image is ${pngDims.width}px wide but the frame is ${viewport.width}px — export at 1x.`);
@@ -84,7 +96,16 @@ export async function runScan({ project, breakpointId, withChanges, refreshDesig
 
   // ---- 2. Live site ----
   const overrideCss = withChanges ? changesToCss(project.changes) : undefined;
-  const capture = await captureSite({ url: project.siteUrl, viewport, overrideCss });
+  const area = resolveArea(project);
+  const capture = await captureSite({
+    url: project.siteUrl, viewport, overrideCss, steps: resolveSteps(project, bp), area,
+  });
+  if (area === "viewport") {
+    // Popups: compare the visible screen only (the page under the overlay is out of scope).
+    designNodes = clipToViewport(designNodes, viewport);
+    designHeight = viewport.height;
+    designPng = cropPng(designPng, viewport.height);
+  }
   if (capture.width > viewport.width + 2) warnings.push("The live page scrolls horizontally at this width (overflow).");
 
   // ---- 3. Match + diff ----
@@ -121,6 +142,10 @@ export async function runScan({ project, breakpointId, withChanges, refreshDesig
     p.lastScanId = scan.id;
     p.lastScanByBreakpoint = { ...(p.lastScanByBreakpoint ?? {}), [bp.id]: scan.id };
     if (bp.id === "desktop" || !p.breakpoints?.length) p.viewport = viewport;
+    if (unclippedScreen && !bp.height) {
+      const stored = p.breakpoints?.find((b) => b.id === bp.id);
+      if (stored) stored.height = unclippedScreen;
+    }
     p.scanHistory = [
       ...(p.scanHistory ?? []),
       {

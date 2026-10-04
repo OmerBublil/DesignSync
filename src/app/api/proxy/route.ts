@@ -2,6 +2,9 @@
 // injected. A <base href> keeps all relative assets loading from the
 // original origin, so the page renders exactly like the real site.
 import { EDITOR_JS } from "@/lib/editor-script";
+import { findBreakpoint } from "@/lib/breakpoints";
+import { resolveSteps, stepsReplayScript } from "@/lib/steps";
+import { getProject } from "@/lib/store";
 
 export async function GET(req: Request) {
   const target = new URL(req.url).searchParams.get("url");
@@ -30,7 +33,14 @@ export async function GET(req: Request) {
   html = html.replace(/<meta[^>]+http-equiv=["']?content-security-policy["']?[^>]*>/gi, "");
   const base = `<base href="${escapeAttr(finalUrl)}">`;
   html = /<head[^>]*>/i.test(html) ? html.replace(/<head[^>]*>/i, (m) => `${m}${base}`) : base + html;
-  const script = `<script data-designsync>${EDITOR_JS}</script>`;
+  let script = `<script data-designsync>${EDITOR_JS}</script>`;
+  // Replay the project's "steps before capture" so the editor shows the same state as the scan.
+  const projectId = new URL(req.url).searchParams.get("project");
+  if (projectId) {
+    const project = await getProject(projectId);
+    const steps = project ? resolveSteps(project, findBreakpoint(project, new URL(req.url).searchParams.get("bp"))) : [];
+    if (steps.length) script += `<script data-designsync-steps>${stepsReplayScript(steps)}</script>`;
+  }
   html = /<\/body>/i.test(html) ? html.replace(/<\/body>(?![\s\S]*<\/body>)/i, `${script}</body>`) : html + script;
 
   return new Response(html, {

@@ -1,6 +1,7 @@
 // Figma REST API integration: parses a Figma frame into normalized
 // DesignNodes and renders the frame as a PNG.
 import { config, ConfigError } from "./config";
+import { compositeLayers, unclipFrame } from "./figma-unclip";
 import type { DesignNode, DesignNodeType, FigmaRef, StyleSnapshot } from "./types";
 
 const API = "https://api.figma.com/v1";
@@ -75,6 +76,12 @@ export interface FigmaNode {
   paddingTop?: number;
   paddingBottom?: number;
   itemSpacing?: number;
+  /** Frames: whether content outside the frame is hidden. */
+  clipsContent?: boolean;
+  /** "FIXED" for elements pinned while the prototype scrolls. */
+  scrollBehavior?: "SCROLLS" | "FIXED" | "STICKY_SCROLLS";
+  /** Plugin API name for the same flag (plugin exports). */
+  isFixedPosition?: boolean;
 }
 
 const paintToCss = (p: FPaint): string | undefined => {
@@ -199,21 +206,90 @@ async function resolveDefaultFrame(fileKey: string): Promise<string> {
   throw new Error("No frame found in the Figma file. Copy a link to a specific frame (right click → Copy link).");
 }
 
-export async function fetchFigmaFrame(ref: FigmaRef): Promise<{ root: FigmaNode; png: Buffer; nodeId: string }> {
-  const nodeId = ref.nodeId || (await resolveDefaultFrame(ref.fileKey));
-  const ids = encodeURIComponent(nodeId);
-  const data = await figmaFetch<{ nodes: Record<string, { document: FigmaNode } | null> }>(
-    `/files/${ref.fileKey}/nodes?ids=${ids}`
-  );
-  const entry = data.nodes[nodeId];
-  if (!entry) throw new Error(`Node ${nodeId} was not found in the Figma file.`);
+export interface FetchedFrame {
+  root: FigmaNode;
+  png: Buffer;
+  nodeId: string;
+  /** Set when the frame clipped scrolling content and was rendered at full height. */
+  unclipped?: { frameHeight: number; contentHeight: number };
+}
 
-  const img = await figmaFetch<{ images: Record<string, string | null>; err?: string }>(
-    `/images/${ref.fileKey}?ids=${ids}&format=png&scale=1`
-  );
-  const imgUrl = img.images[nodeId];
-  if (!imgUrl) throw new Error(`Figma could not render node ${nodeId}${img.err ? `: ${img.err}` : ""}`);
-  const pngRes = await fetch(imgUrl);
-  if (!pngRes.ok) throw new Error(`Failed downloading Figma render (${pngRes.status})`);
-  return { root: entry.document, png: Buffer.from(await pngRes.arrayBuffer()), nodeId };
+const chunk = <T>(arr: T[], size: number): T[][] =>
+  Array.from({ length: Math.ceil(arr.length / size) }, (_, i) => arr.slice(i * size, i * size + size));
+
+async function downloadRender(url: string): Promise<Buffer> {
+  const res = await fetch(url);
+  if (!res.ok) throw new Error(`Failed downloading Figma render (${res.status})`);
+  return Buffer.from(await res.arrayBuffer());
+}
+
+/** Renders many nodes as 1x PNGs with as few /images calls as possible. */
+async function renderNodes(fileKey: string, ids: string[]): Promise<Map<string, Buffer>> {
+  const urls = new Map<string, string>();
+  for (const part of chunk(ids, 100)) {
+    const img = await figmaFetch<{ images: Record<string, string | null>; err?: string }>(
+      `/images/${fileKey}?ids=${encodeURIComponent(part.join(","))}&format=png&scale=1`
+    );
+    if (img.err) throw new Error(`Figma could not render: ${img.err}`);
+    for (const [id, url] of Object.entries(img.images)) if (url) urls.set(id, url);
+  }
+  const out = new Map<string, Buffer>();
+  // Image URLs are plain S3 downloads (no API quota); fetch a few at a time.
+  for (const part of chunk([...urls.entries()], 8)) {
+    await Promise.all(part.map(async ([id, url]) => out.set(id, await downloadRender(url))));
+  }
+  return out;
+}
+
+/**
+ * Fetches several frames of one file in a batch: one /nodes call per 10 frames
+ * and one /images call per 100 renders, which matters on Figma plans with a
+ * tiny API quota. Frames that clip scrolling content are rendered at full height.
+ */
+export async function fetchFigmaFrames(
+  fileKey: string,
+  nodeIds: string[],
+  opts: { keepClipped?: Iterable<string> } = {}
+): Promise<FetchedFrame[]> {
+  // Viewport-only states (popups) are compared one screen at a time: keep them clipped.
+  const keep = new Set(opts.keepClipped ?? []);
+  const docs = new Map<string, FigmaNode>();
+  for (const part of chunk(nodeIds, 10)) {
+    const data = await figmaFetch<{ nodes: Record<string, { document: FigmaNode } | null> }>(
+      `/files/${fileKey}/nodes?ids=${encodeURIComponent(part.join(","))}`
+    );
+    for (const id of part) {
+      const entry = data.nodes[id];
+      if (!entry) throw new Error(`Node ${id} was not found in the Figma file.`);
+      docs.set(id, entry.document);
+    }
+  }
+
+  const plans = nodeIds.map((id) => {
+    const plan = unclipFrame(docs.get(id)!);
+    if (keep.has(id)) plan.clipped = false;
+    return { id, plan };
+  });
+  const renderIds = plans.flatMap(({ id, plan }) => (plan.clipped ? plan.layers.map((l) => l.id) : [id]));
+  const renders = await renderNodes(fileKey, [...new Set(renderIds)]);
+
+  return plans.map(({ id, plan }) => {
+    if (!plan.clipped) {
+      const png = renders.get(id);
+      if (!png) throw new Error(`Figma could not render node ${id}`);
+      return { root: docs.get(id)!, png, nodeId: id };
+    }
+    const width = plan.root.absoluteBoundingBox!.width;
+    const png = compositeLayers(width, plan.contentHeight, plan.background, plan.layers, renders);
+    return {
+      root: plan.root, png, nodeId: id,
+      unclipped: { frameHeight: plan.frameHeight, contentHeight: plan.contentHeight },
+    };
+  });
+}
+
+export async function fetchFigmaFrame(ref: FigmaRef, opts: { keepClipped?: boolean } = {}): Promise<FetchedFrame> {
+  const nodeId = ref.nodeId || (await resolveDefaultFrame(ref.fileKey));
+  const [frame] = await fetchFigmaFrames(ref.fileKey, [nodeId], { keepClipped: opts.keepClipped ? [nodeId] : [] });
+  return frame;
 }
