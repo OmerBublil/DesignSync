@@ -49,8 +49,24 @@ describe("unclipFrame", () => {
     const fits = unclipFrame({ ...mobile, children: [mobile.children![0]] });
     expect(fits.clipped).toBe(false);
     expect(fits.contentHeight).toBe(812);
-    const noClip = unclipFrame({ ...mobile, clipsContent: false });
-    expect(noClip.clipped).toBe(false);
+    // "Clip content" off still overflows in a render of the frame: composite it too.
+    expect(unclipFrame({ ...mobile, clipsContent: false }).clipped).toBe(true);
+  });
+
+  it("composites frames with layers off to the side, even when the height fits", () => {
+    const stray = { id: "9:1", name: "Slide", type: "FRAME", absoluteBoundingBox: box(-814, 100, 375, 300) };
+    const r = unclipFrame({ ...mobile, clipsContent: false, children: [mobile.children![0], stray] });
+    expect(r.clipped).toBe(true);
+    expect(r.contentHeight).toBe(812);
+    expect(r.layers.find((l) => l.id === "9:1")?.x).toBe(-914);
+  });
+
+  it("keeps the screen height for one-screen states", () => {
+    const r = unclipFrame(mobile, { keepHeight: true });
+    expect(r.clipped).toBe(true);
+    expect(r.contentHeight).toBe(812);
+    const cta = (r.root.children ?? []).find((c) => c.id === "1:6");
+    expect(cta?.absoluteBoundingBox?.y).toBe(750);
   });
 });
 

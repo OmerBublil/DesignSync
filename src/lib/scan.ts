@@ -53,7 +53,7 @@ export async function runScan({ project, breakpointId, withChanges, refreshDesig
       const fetched = await fetchFigmaFrame({ ...project.figma, nodeId }, { keepClipped: resolveArea(project) === "viewport" });
       root = fetched.root;
       png = fetched.png;
-      if (fetched.unclipped) {
+      if (fetched.unclipped && fetched.unclipped.contentHeight > fetched.unclipped.frameHeight) {
         unclippedScreen = fetched.unclipped.frameHeight;
         warnings.push(
           `The Figma frame is ${fetched.unclipped.frameHeight}px tall but its content scrolls to ` +

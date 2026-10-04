@@ -266,8 +266,7 @@ export async function fetchFigmaFrames(
   }
 
   const plans = nodeIds.map((id) => {
-    const plan = unclipFrame(docs.get(id)!);
-    if (keep.has(id)) plan.clipped = false;
+    const plan = unclipFrame(docs.get(id)!, { keepHeight: keep.has(id) });
     return { id, plan };
   });
   const renderIds = plans.flatMap(({ id, plan }) => (plan.clipped ? plan.layers.map((l) => l.id) : [id]));

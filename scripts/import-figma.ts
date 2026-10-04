@@ -131,11 +131,12 @@ async function main() {
       // Screen height for the capture viewport: the clipped frame's height, or the
       // frame itself when it is screen-sized (full-length frames keep the default).
       const frameHeight = frame.unclipped?.frameHeight ?? Math.round(frame.root.absoluteBoundingBox?.height ?? 0);
-      if (frame.unclipped || (frameHeight >= 560 && frameHeight <= 1100)) bp.height = frameHeight;
+      const scrolls = !!frame.unclipped && frame.unclipped.contentHeight > frame.unclipped.frameHeight;
+      if (scrolls || (frameHeight >= 560 && frameHeight <= 1100)) bp.height = frameHeight;
       await saveAsset(project.id, assetName(bp.id, "figma.json"),
         Buffer.from(JSON.stringify({ nodes: { [frame.nodeId]: { document: frame.root } } })));
       await saveAsset(project.id, assetName(bp.id, "design.png"), frame.png);
-      const tall = frame.unclipped ? ` (unclipped ${frame.unclipped.frameHeight}→${frame.unclipped.contentHeight}px)` : "";
+      const tall = frame.unclipped && frame.unclipped.contentHeight > frame.unclipped.frameHeight ? ` (unclipped ${frame.unclipped.frameHeight}→${frame.unclipped.contentHeight}px)` : "";
       console.log(`  ✓ ${plan.name} · ${bp.name} ${bp.width}px${tall}`);
     }
     project.breakpoints = plan.breakpoints;

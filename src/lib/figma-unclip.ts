@@ -24,7 +24,7 @@ export interface UnclipResult {
   root: FigmaNode;
   frameHeight: number;
   contentHeight: number;
-  /** True when content overflows the frame and the frame must be composited. */
+  /** True when content overflows the frame (down or sideways) and the frame must be composited. */
   clipped: boolean;
   /** Direct children to render, in z-order (bottom first). */
   layers: UnclipLayer[];
@@ -52,7 +52,11 @@ function frameBackground(root: FigmaNode): [number, number, number, number] {
   return [over(solid.color.r), over(solid.color.g), over(solid.color.b), 255];
 }
 
-export function unclipFrame(input: FigmaNode): UnclipResult {
+/**
+ * `keepHeight`: for one-screen states (popups) — still composite sideways
+ * overflow away, but keep the frame's own height and fixed layers in place.
+ */
+export function unclipFrame(input: FigmaNode, opts: { keepHeight?: boolean } = {}): UnclipResult {
   const root: FigmaNode = structuredClone(input);
   const origin = root.absoluteBoundingBox;
   const background = frameBackground(root);
@@ -68,10 +72,19 @@ export function unclipFrame(input: FigmaNode): UnclipResult {
     if (isFixed(c)) continue;
     contentBottom = Math.max(contentBottom, bottomOf(c.absoluteBoundingBox!));
   }
-  const contentHeight = Math.round(contentBottom);
-  const clipped = root.clipsContent !== false && contentHeight > frameHeight + 1;
+  const contentHeight = opts.keepHeight ? frameHeight : Math.round(contentBottom);
+  // Layers poking out sideways (off-canvas carousel slides, stray frames) would
+  // widen a render of the frame itself — and with "clip content" off, Figma
+  // renders the whole overflow. Compositing keeps the output frame-sized.
+  const overflowsSideways = visible.some((c) => {
+    const bb = c.absoluteBoundingBox!;
+    return bb.x < origin.x - 1 || bb.x + bb.width > origin.x + origin.width + 1;
+  });
+  // Even a one-screen state composites when content hangs below: a render of a
+  // frame with "clip content" off would include it.
+  const clipped = Math.round(contentBottom) > frameHeight + 1 || overflowsSideways;
 
-  if (clipped) {
+  if (clipped && contentHeight > frameHeight) {
     const delta = contentHeight - frameHeight;
     for (const c of visible) {
       const bb = c.absoluteBoundingBox!;
