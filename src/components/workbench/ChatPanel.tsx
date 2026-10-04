@@ -48,7 +48,11 @@ function Markdown({ text }: { text: string }) {
 export default function ChatPanel({ messages, sending, enabled, selectedName, onSend, onClear }: Props) {
   const [text, setText] = useState("");
   const end = useRef<HTMLDivElement>(null);
-  useEffect(() => end.current?.scrollIntoView({ behavior: "smooth" }), [messages.length, sending]);
+  // Braces matter: newer Chrome returns a Promise from scrollIntoView, and an
+  // effect that returns anything but a cleanup function crashes React.
+  useEffect(() => {
+    end.current?.scrollIntoView({ behavior: "smooth" });
+  }, [messages.length, sending]);
 
   const send = (t: string) => {
     if (!t.trim() || sending) return;

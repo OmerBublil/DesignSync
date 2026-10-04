@@ -113,7 +113,9 @@ export default function Workbench({ projectId }: { projectId: string }) {
     return () => clearTimeout(t);
   }, [changes, project, post, frameTick]);
 
-  useEffect(() => post({ type: "mode", mode }), [mode, post, frameTick]);
+  useEffect(() => {
+    post({ type: "mode", mode });
+  }, [mode, post, frameTick]);
 
   const commit = useCallback((next: Change[]) => {
     setPast((p) => [...p.slice(-99), changesRef.current]);
