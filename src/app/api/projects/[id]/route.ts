@@ -16,6 +16,7 @@ const PatchSchema = z.object({
   figmaUrl: z.string().optional(),
   repo: z.string().optional(),
   baseBranch: z.string().optional(),
+  ignoreContent: z.boolean().optional(),
   breakpoints: z
     .array(
       z.object({
@@ -44,6 +45,7 @@ export async function PATCH(req: Request, ctx: RouteContext<"/api/projects/[id]"
         p.figma = ref;
       }
       if (body.repo !== undefined) p.repo = parseRepo(body.repo, body.baseBranch);
+      if (body.ignoreContent !== undefined) p.ignoreContent = body.ignoreContent;
       if (body.breakpoints) {
         p.breakpoints = body.breakpoints.map((b) => {
           let figmaNodeId = b.figmaNodeId;
@@ -52,7 +54,9 @@ export async function PATCH(req: Request, ctx: RouteContext<"/api/projects/[id]"
             if (!ref?.nodeId) throw new Error(`Invalid Figma frame link for ${b.name}`);
             figmaNodeId = ref.nodeId;
           }
-          return { id: b.id, name: b.name, width: b.width, figmaNodeId };
+          // Keep the frame's screen height while the same frame stays linked.
+          const prev = p.breakpoints?.find((x) => x.id === b.id && x.figmaNodeId === figmaNodeId);
+          return { id: b.id, name: b.name, width: b.width, figmaNodeId, height: prev?.height };
         });
       }
     });

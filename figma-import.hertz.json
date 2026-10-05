@@ -1,0 +1,206 @@
+{
+  "$comment": "Hertz frames → site routes. Run: npm run figma:import -- figma-import.hertz.json [--only=Name] [--dry-run]. Entries with <placeholders> (in the path, vars or steps) are skipped until filled in. 'verify' marks a guess to check. Steps (click/hover/fill/press/waitFor/wait/scrollTo, CSS selectors) run before capture — see src/lib/steps.ts. area 'viewport' compares one screen (popups). Data-driven pages need the fixture proxy: see FIXTURES section in README.",
+  "fileKey": "eoQL7K0nprjXYYj1ksIaIb",
+  "siteBase": "http://localhost:3000",
+  "namePrefix": "Hertz · ",
+  "repo": "MoveoTech/hertz-app",
+  "baseBranch": "main",
+  "ignoreContent": true,
+  "captureCss": "/* Sticky parallax image sections (sections.sticky-image) are taller than the screen so the image can stay put while content scrolls over it. A static frame draws image-then-content: collapse the section to its image. */ section:has(> .sticky.h-screen){height:auto!important;min-height:0!important} section:has(> .sticky.h-screen) > .sticky{position:relative!important}",
+  "pages": [
+    {
+      "name": "Home",
+      "path": "/",
+      "mobile": "27:1874",
+      "desktop": "606:45473"
+    },
+    {
+      "name": "Domestic rental",
+      "path": "/domestic-rental",
+      "mobile": "148:10622",
+      "desktop": "678:28809",
+      "verify": "desktop frame is 'Rental car lobby'"
+    },
+    {
+      "name": "Rental abroad",
+      "path": "/abroad-rental",
+      "mobile": "1121:44711",
+      "desktop": "1973:200534",
+      "verify": "desktop frame is 'Rental empty state'"
+    },
+    {
+      "name": "Domestic branches",
+      "path": "/domestic-branches",
+      "mobile": "2147:140367",
+      "desktop": "2043:236058"
+    },
+    {
+      "name": "Contact us",
+      "path": "/contact-us",
+      "mobile": "3435:171790",
+      "desktop": "3435:138854"
+    },
+    {
+      "name": "Good to know",
+      "path": "/good-to-know",
+      "mobile": "3435:201297",
+      "desktop": "3435:200314"
+    },
+    {
+      "name": "Private leasing",
+      "path": "/private-leasing",
+      "mobile": "3942:183231",
+      "desktop": "3942:179600"
+    },
+    {
+      "name": "Private leasing · form",
+      "path": "/private-leasing/lead",
+      "mobile": "3942:183326",
+      "desktop": "3942:179679"
+    },
+    {
+      "name": "Business leasing",
+      "path": "/business-leasing",
+      "mobile": "3942:186572",
+      "desktop": "3942:184648"
+    },
+    {
+      "name": "Business leasing · form",
+      "path": "/business-leasing/lead",
+      "mobile": "3942:186660",
+      "desktop": "3942:184715"
+    },
+    {
+      "name": "Blog",
+      "path": "/blog",
+      "mobile": "978:56169",
+      "desktop": "978:39178"
+    },
+    {
+      "name": "Blog article",
+      "path": "/blog/<documentId>",
+      "mobile": "978:57454",
+      "desktop": "978:38210"
+    },
+    {
+      "name": "Career",
+      "path": "/career",
+      "mobile": "4289:256962",
+      "verify": "mobile section has 7 frames named 'Blog page'"
+    },
+    {
+      "name": "Sitemap",
+      "path": "/sitemap",
+      "mobile": "4784:380714",
+      "desktop": "4784:380037"
+    },
+    {
+      "name": "About",
+      "path": "/<about-slug>",
+      "mobile": "4289:251551",
+      "desktop": "4289:214617"
+    },
+    {
+      "name": "Sustainability",
+      "path": "/<sustainability-slug>",
+      "mobile": "4315:261580",
+      "desktop": "4315:261130"
+    },
+    {
+      "name": "General content page",
+      "path": "/<content-slug>",
+      "mobile": "3484:170970",
+      "desktop": "3484:169319"
+    },
+    {
+      "name": "404",
+      "path": "/designsync-missing-page",
+      "mobile": "4315:259918",
+      "desktop": "4315:259825"
+    },
+    {
+      "name": "State · Domestic coupon popup",
+      "path": "/domestic-rental",
+      "mobile": "2731:155209",
+      "area": "viewport",
+      "steps": [
+        {
+          "click": "[data-testid=discount-codes-trigger]"
+        },
+        {
+          "waitFor": "[data-testid=discount-codes-modal]"
+        }
+      ],
+      "verify": "the coupon trigger may sit inside the mobile search overlay — add a step that opens it first"
+    },
+    {
+      "name": "State · Domestic results",
+      "path": "/domestic-rental/results?{search}",
+      "mobile": "958:45608",
+      "verify": "mobile frame choice (3 'Search result' frames)"
+    },
+    {
+      "name": "State · Domestic results filter",
+      "path": "/domestic-rental/results?{search}",
+      "mobile": "401:8394",
+      "area": "viewport",
+      "steps": [
+        {
+          "click": "<filter-button-selector>"
+        },
+        {
+          "waitFor": "[data-testid=filter-panel]"
+        }
+      ]
+    },
+    {
+      "name": "State · Checkout coverages",
+      "path": "/domestic-rental/checkout?{checkout}&step=coverages",
+      "mobile": "289:59576"
+    },
+    {
+      "name": "State · Checkout extras",
+      "path": "/domestic-rental/checkout?{checkout}&step=extras",
+      "mobile": "404:4930"
+    },
+    {
+      "name": "State · Checkout driver details",
+      "path": "/domestic-rental/checkout?{checkout}&step=order",
+      "mobile": "414:11520"
+    },
+    {
+      "name": "State · Checkout no-insurance popup",
+      "path": "/domestic-rental/checkout?{checkout}&step=coverages",
+      "mobile": "3657:168669",
+      "area": "viewport",
+      "steps": [
+        {
+          "click": "[data-testid=checkout-continue-button]"
+        },
+        {
+          "waitFor": "[role=dialog]"
+        }
+      ],
+      "verify": "popup may need a coverage to be deselected first"
+    },
+    {
+      "name": "State · Branches search",
+      "path": "/domestic-branches",
+      "mobile": "2147:144998",
+      "area": "viewport",
+      "steps": [
+        {
+          "fill": "<branches-search-input>",
+          "value": "תל אביב"
+        },
+        {
+          "wait": 600
+        }
+      ]
+    }
+  ],
+  "vars": {
+    "search": "station=<station-code>&from=<YYYY-MM-DD>&to=<YYYY-MM-DD>&pickupTime=10:00&returnTime=10:00&age=<age-range>",
+    "checkout": "{search}&car=<car-group>&priceList=<price-list>"
+  }
+}

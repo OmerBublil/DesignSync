@@ -3,6 +3,7 @@
 import { colorDistance, cssToHex } from "./color";
 import { domTextBox } from "./match";
 import { newId } from "./store";
+import { sectionOffsets, type SectionPair } from "./sections";
 import type { DesignNode, DomNode, Gap, Match, Severity } from "./types";
 
 const TOL = { pos: 2, size: 2, font: 0.5, lh: 1, ls: 0.25, radius: 1, pad: 2, color: 3 };
@@ -28,8 +29,36 @@ function labelFor(dn: DesignNode): string {
   return dn.name;
 }
 
+/**
+ * Centres of the first and last line of a text block. Figma boxes span whole
+ * line boxes (line-height), the live text box spans glyph areas, so compare
+ * line centres. Used when copy may differ and wrap to another number of lines.
+ */
+function lineCenters(dn: DesignNode, d: DomNode) {
+  const live = domTextBox(d);
+  const lhD = dn.style.lineHeight || (dn.style.fontSize ?? 16) * 1.2;
+  const fsL = d.style.fontSize ?? 16;
+  const lhL = d.style.lineHeight || fsL * 1.2;
+  const lines = Math.max(1, Math.round((live.height - fsL * 1.2) / lhL) + 1);
+  const glyph = Math.max(1, live.height - (lines - 1) * lhL);
+  return {
+    design: { first: dn.box.y + lhD / 2, last: dn.box.y + dn.box.height - lhD / 2 },
+    live: { first: live.y + glyph / 2, last: live.y + live.height - glyph / 2 },
+  };
+}
+
 /** Offset between design and live position for a matched pair (design - live). */
-function positionDelta(dn: DesignNode, d: DomNode) {
+function positionDelta(dn: DesignNode, d: DomNode, ignoreContent = false) {
+  if (dn.type === "TEXT" && ignoreContent) {
+    const live = domTextBox(d);
+    const align = dn.style.textAlign ?? "left";
+    let dx: number;
+    if (align === "center") dx = dn.box.x + dn.box.width / 2 - (live.x + live.width / 2);
+    else if (align === "right") dx = dn.box.x + dn.box.width - (live.x + live.width);
+    else dx = dn.box.x - live.x;
+    const c = lineCenters(dn, d);
+    return { dx, dy: c.design.first - c.live.first };
+  }
   if (dn.type === "TEXT") {
     const live = domTextBox(d);
     const align = dn.style.textAlign ?? "left";
@@ -43,10 +72,33 @@ function positionDelta(dn: DesignNode, d: DomNode) {
   return { dx: dn.box.x - d.box.x, dy: dn.box.y - d.box.y };
 }
 
-export function computeGaps(design: DesignNode[], dom: DomNode[], matches: Match[]): Gap[] {
+export interface GapOptions {
+  /** Copy may differ from the design (CMS content): see Project.ignoreContent. */
+  ignoreContent?: boolean;
+  /**
+   * Design sections paired with the live page (lib/sections.ts). Positions are
+   * then measured from each section's own top, and each section's height
+   * difference is reported once instead of shifting everything below it.
+   */
+  sections?: SectionPair[];
+}
+
+export function computeGaps(design: DesignNode[], dom: DomNode[], matches: Match[], opts: GapOptions = {}): Gap[] {
+  const ignoreContent = !!opts.ignoreContent;
   const designById = new Map(design.map((n) => [n.id, n]));
   const domById = new Map(dom.map((n) => [n.id, n]));
   const matchByDesign = new Map(matches.map((m) => [m.designId, m]));
+  const sectionShift = opts.sections ? sectionOffsets(design, opts.sections) : new Map<string, number>();
+  const sectionOf = new Map<string, number>();
+  if (opts.sections) {
+    const memberOf = new Map<string, number>();
+    opts.sections.forEach((s) => s.members.forEach((m) => memberOf.set(m, s.index)));
+    for (const n of design) {
+      let cur: DesignNode | undefined = n;
+      while (cur && !memberOf.has(cur.id)) cur = cur.parentId ? designById.get(cur.parentId) : undefined;
+      if (cur) sectionOf.set(n.id, memberOf.get(cur.id)!);
+    }
+  }
   const gaps: Gap[] = [];
 
   // ---- Flow-aware position analysis ----
@@ -59,12 +111,19 @@ export function computeGaps(design: DesignNode[], dom: DomNode[], matches: Match
   for (const m of matches) {
     const dn = designById.get(m.designId), d = domById.get(m.domId);
     if (!dn || !d) continue;
-    const o = positionDelta(dn, d);
+    const o = positionDelta(dn, d, ignoreContent);
     offsets.set(dn.id, o);
+    // With content allowed to differ, what follows a text block moves with its
+    // last line (longer copy wraps further) — that push isn't a layout gap.
+    const textBottom = () => {
+      if (!ignoreContent) return o.dy;
+      const c = lineCenters(dn, d);
+      return c.design.last - c.live.last;
+    };
     drift.set(
       dn.id,
       dn.type === "TEXT"
-        ? { right: o.dx, bottom: o.dy }
+        ? { right: o.dx, bottom: textBottom() }
         : { right: dn.box.x + dn.box.width - (d.box.x + d.box.width), bottom: dn.box.y + dn.box.height - (d.box.y + d.box.height) }
     );
   }
@@ -80,12 +139,15 @@ export function computeGaps(design: DesignNode[], dom: DomNode[], matches: Match
     const own = offsets.get(dn.id)!;
     const anc = ancestorOf.get(dn.id)!;
     const ancNode = designById.get(anc);
-    const ancOff = offsets.get(anc) ?? { dx: 0, dy: 0 };
+    // Top-level elements are measured from their section's top, not the page's:
+    // a taller section above must not show up as an offset of everything below.
+    const ancOff = offsets.get(anc) ?? { dx: 0, dy: anc === "root" ? -(sectionShift.get(dn.id) ?? 0) : 0 };
     const ancDom = ancNode ? domById.get(matchByDesign.get(anc)!.domId) : undefined;
     const padDiff = (side: "paddingTop" | "paddingLeft") =>
       ancNode?.style[side] !== undefined && ancDom ? (ancNode.style[side] ?? 0) - (ancDom.style[side] ?? 0) : 0;
     const siblings = [...offsets.keys()]
       .filter((id) => id !== dn.id && ancestorOf.get(id) === anc)
+      .filter((id) => anc !== "root" || !sectionOf.size || sectionOf.get(id) === sectionOf.get(dn.id))
       .map((id) => designById.get(id)!)
       // ignore my own descendants / ancestors-in-chain
       .filter((n) => !isInside(n.box, dn.box) && !isInside(dn.box, n.box));
@@ -124,7 +186,10 @@ export function computeGaps(design: DesignNode[], dom: DomNode[], matches: Match
     const push = (g: Omit<Gap, keyof typeof base | "id">) => gaps.push({ id: newId(8), ...base, ...g });
 
     // ---- Position (relative to the parent's own shift) ----
-    const { dx, dy } = residualOffset(dn);
+    // A section that couldn't be located on the live page has no frame of
+    // reference: its own section gap says so; don't guess offsets inside it.
+    const unplaced = sectionOf.has(dn.id) && !sectionShift.has(dn.id);
+    const { dx, dy } = unplaced ? { dx: 0, dy: 0 } : residualOffset(dn);
     if (Math.abs(dx) > TOL.pos || Math.abs(dy) > TOL.pos) {
       const mag = Math.max(Math.abs(dx), Math.abs(dy));
       push({
@@ -262,17 +327,43 @@ export function computeGaps(design: DesignNode[], dom: DomNode[], matches: Match
     }
   }
 
+  // ---- Section heights: one gap per section instead of a cascade of offsets ----
+  for (const s of opts.sections ?? []) {
+    if (!s.live) {
+      gaps.push({
+        id: newId(8), category: "missing", property: "section", expected: s.name, actual: "not located",
+        severity: "medium", designNodeId: s.members[0], designNodeName: s.name, label: `Section: ${s.name}`,
+        suggestions: [], source: "engine", status: "open",
+        explanation: "None of this section's content could be matched on the live page (it may be missing, or show only " +
+          "an image). Its height can't be compared; check it in Before / after.",
+      });
+      continue;
+    }
+    const dh = s.design.bottom - s.design.top, lh = s.live.bottom - s.live.top;
+    const diff = lh - dh;
+    if (Math.abs(diff) <= 8) continue;
+    gaps.push({
+      id: newId(8), category: "size", property: "section height", expected: px(dh), actual: px(lh), delta: r1(Math.abs(diff)),
+      severity: sevBy(Math.abs(diff), 40, 12), designNodeId: s.members[0], designNodeName: s.name,
+      domNodeId: s.domNodeId, selector: s.selector, label: `Section: ${s.name}`, suggestions: [],
+      explanation: `This section is ${Math.abs(Math.round(diff))}px ${diff < 0 ? "shorter" : "taller"} than the design. ` +
+        "Fix it from its content (spacing, image or card sizes), not with an offset — sections below are compared from their own top.",
+      source: "engine", status: "open",
+    });
+  }
+
   // ---- Missing elements: meaningful design layers with no live counterpart ----
   for (const dn of design) {
     if (!dn.meaningful || matchByDesign.has(dn.id)) continue;
     if (dn.type === "TEXT") {
       // Is there unmatched live text in the same spot? Then the copy changed.
-      const usedDom = new Set(matches.filter((m) => m.method === "text").map((m) => m.domId));
+      const usedDom = new Set(matches.filter((m) => m.method === "text" || m.method === "slot").map((m) => m.domId));
       const near = dom
         .filter((d) => d.text && !usedDom.has(d.id))
         .map((d) => ({ d, dist: Math.hypot(dn.box.x - domTextBox(d).x, dn.box.y - domTextBox(d).y) }))
         .filter((x) => x.dist < 120 && Math.abs((x.d.style.fontSize ?? 0) - (dn.style.fontSize ?? 0)) <= 4)
         .sort((a, b) => a.dist - b.dist)[0];
+      if (near && ignoreContent) continue; // different copy in the same spot: content, not design
       if (near) {
         gaps.push({
           id: newId(8), category: "other", property: "text content", expected: `"${dn.text}"`,

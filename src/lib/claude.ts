@@ -390,10 +390,16 @@ function runAgentTool(name: string, input: Record<string, unknown>, ctx: AgentCo
         (d) => (sel && (d.selector === sel || d.selector.endsWith(sel))) || (text && d.text?.toLowerCase().includes(text))
       );
       if (!found.length) return "No element found. Try list_gaps or a text query.";
-      return found.slice(0, 8).map((d) => {
-        const parent = scan.domNodes.find((p) => p.id === d.parentId);
-        return { ...compactDom(d), parent: parent ? compactDom(parent) : undefined };
-      });
+      return {
+        note: "Computed values come from the last scan, i.e. BEFORE the change set below was applied — that is expected.",
+        elements: found.slice(0, 8).map((d) => {
+          const parent = scan.domNodes.find((p) => p.id === d.parentId);
+          const pending = [...ctx.project.changes, ...result.changes]
+            .filter((c) => c.selector === d.selector)
+            .map((c) => `${c.property}: ${c.value}${c.media ? ` @media ${c.media}` : ""}`);
+          return { ...compactDom(d), changeSet: pending.length ? pending : undefined, parent: parent ? compactDom(parent) : undefined };
+        }),
+      };
     }
     case "inspect_design": {
       if (!scan) return "No scan yet.";
@@ -451,7 +457,9 @@ Rules:
 - Always inspect before changing. Use exact selectors returned by the tools.
 - Prefer fixing the root cause (e.g. a parent's padding/gap) over nudging many children with translate.
 - Batch related changes in one apply_css call. Link changes to gapIds when they fix a gap.
-- Be concise in replies: what you changed and why, in short bullet points. Reply in the user's language.
+- Don't re-apply a value that is already in the change set.
+- Final reply: at most 5 short bullets (what you changed and why), then one line on what's left, if anything.
+  No speculation about tooling. Reply in the user's language.
 ${scan ? `Scan summary: ${scan.gaps.filter((g) => g.status === "open").length} open gaps, pixel mismatch ${scan.mismatchPercent}%.` : "No scan has been run yet."}
 Breakpoints: ${getBreakpoints(ctx.project).map((b) => `${b.name} ${b.width}px`).join(", ")}. You are looking at the ${breakpointContext(ctx).bp.name} scan.
 ${getBreakpoints(ctx.project).length > 1 ? "The site is responsive. Sizes, spacing, positions and font sizes measured here are only valid at this width: use scope \"breakpoint\" for them. Use scope \"all\" only for width-independent values (colors, font families, font weights, border radii, copy)." : ""}

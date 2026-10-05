@@ -6,7 +6,9 @@ import { extractDesignFromImage } from "./claude";
 import { changesToCss, computeGaps } from "./diff";
 import { extractRootFromJson, fetchFigmaFrame, figmaToDesignNodes } from "./figma";
 import { matchNodes } from "./match";
-import { pixelDiff, pngSize } from "./pixel";
+import { clipToViewport, resolveArea, resolveSteps } from "./steps";
+import { alignSections, alignedLivePng, liveBoxToDesign, sectionSummary, shiftDesignToLive } from "./sections";
+import { cropPng, pixelDiff, pngSize } from "./pixel";
 import { fidelityScore } from "./score";
 import { newId, readAsset, saveAsset, saveScan, saveScanFile, updateProject } from "./store";
 import type { DesignNode, Project, Scan } from "./types";
@@ -26,6 +28,7 @@ export async function runScan({ project, breakpointId, withChanges, refreshDesig
   let designNodes: DesignNode[];
   let designPng: Buffer;
   let designWidth: number, designHeight: number;
+  let unclippedScreen: number | undefined;
 
   // Uploaded / cached design assets for this breakpoint.
   const cachedPng = (await readAsset(project.id, assetName(bp.id, "design.png"))) ?? undefined;
@@ -48,9 +51,16 @@ export async function runScan({ project, breakpointId, withChanges, refreshDesig
       if (!nodeId && bp.id !== "desktop") {
         throw new Error(`No Figma frame set for ${bp.name}. Add its frame link in Breakpoints, or upload a plugin export.`);
       }
-      const fetched = await fetchFigmaFrame({ ...project.figma, nodeId });
+      const fetched = await fetchFigmaFrame({ ...project.figma, nodeId }, { keepClipped: resolveArea(project) === "viewport" });
       root = fetched.root;
       png = fetched.png;
+      if (fetched.unclipped && fetched.unclipped.contentHeight > fetched.unclipped.frameHeight) {
+        unclippedScreen = fetched.unclipped.frameHeight;
+        warnings.push(
+          `The Figma frame is ${fetched.unclipped.frameHeight}px tall but its content scrolls to ` +
+            `${fetched.unclipped.contentHeight}px — rendered the full page for comparison.`
+        );
+      }
       await saveAsset(project.id, assetName(bp.id, "figma.json"),
         Buffer.from(JSON.stringify({ nodes: { [fetched.nodeId]: { document: root } } })));
       await saveAsset(project.id, assetName(bp.id, "design.png"), png);
@@ -73,7 +83,10 @@ export async function runScan({ project, breakpointId, withChanges, refreshDesig
   }
 
   // The live page is rendered at the design's width so coordinates line up 1:1.
-  const viewport = { width: Math.round(designWidth) || bp.width, height: project.viewport.height };
+  // A viewport-only state's frame *is* the screen.
+  const screenHeight = bp.height ?? unclippedScreen ??
+    (resolveArea(project) === "viewport" ? Math.round(designHeight) : project.viewport.height);
+  const viewport = { width: Math.round(designWidth) || bp.width, height: screenHeight };
   const pngDims = pngSize(designPng);
   if (Math.abs(pngDims.width - viewport.width) > 2) {
     warnings.push(`Design image is ${pngDims.width}px wide but the frame is ${viewport.width}px — export at 1x.`);
@@ -84,13 +97,48 @@ export async function runScan({ project, breakpointId, withChanges, refreshDesig
 
   // ---- 2. Live site ----
   const overrideCss = withChanges ? changesToCss(project.changes) : undefined;
-  const capture = await captureSite({ url: project.siteUrl, viewport, overrideCss });
+  const area = resolveArea(project);
+  const capture = await captureSite({
+    url: project.siteUrl, viewport, overrideCss, steps: resolveSteps(project, bp), area, captureCss: project.captureCss,
+  });
+  if (area === "viewport") {
+    // Popups: compare the visible screen only (the page under the overlay is out of scope).
+    designNodes = clipToViewport(designNodes, viewport);
+    designHeight = viewport.height;
+    designPng = cropPng(designPng, viewport.height);
+  }
   if (capture.width > viewport.width + 2) warnings.push("The live page scrolls horizontally at this width (overflow).");
 
   // ---- 3. Match + diff ----
-  const matches = matchNodes(designNodes, capture.nodes);
-  const gaps = computeGaps(designNodes, capture.nodes, matches);
-  const pix = pixelDiff(designPng, capture.screenshot);
+  const ignoreContent = !!project.ignoreContent;
+  // Off-canvas carousel slides and stray layers beside the frame aren't on
+  // screen in either version; pairing them only produces sideways "offsets".
+  const onScreen = (b: { x: number; width: number }, w: number) => b.x < w - 1 && b.x + b.width > 1;
+  designNodes = designNodes.filter((n) => n.depth === 0 || onScreen(n.box, designWidth));
+  capture.nodes = capture.nodes.filter((n) => onScreen(n.box, viewport.width));
+  let matches = matchNodes(designNodes, capture.nodes, { ignoreContent });
+  // Full pages are compared section by section (see lib/sections.ts).
+  const sections = area === "page" ? alignSections(designNodes, capture.nodes, matches) : [];
+  const usable = sections.filter((s) => s.live).length >= 2;
+  // Second pass with every section moved to where it sits live, so shapes and
+  // images pair with their counterpart rather than whatever is at the same
+  // absolute height.
+  if (usable) matches = matchNodes(shiftDesignToLive(designNodes, sections), capture.nodes, { ignoreContent });
+  const gaps = computeGaps(designNodes, capture.nodes, matches, { ignoreContent, sections: usable ? sections : undefined });
+  // Copy and photos are content: keep them out of the pixel score when they may differ.
+  const toGrid = (box: { x: number; y: number; width: number; height: number }) =>
+    usable ? liveBoxToDesign(box, sections) : box;
+  const contentMask = ignoreContent
+    ? [
+        ...designNodes.filter((n) => n.meaningful && (n.type === "TEXT" || n.type === "IMAGE")).map((n) => n.box),
+        ...capture.nodes.filter((n) => n.isImage).map((n) => toGrid(n.box)),
+        ...capture.nodes.filter((n) => n.text).map((n) => toGrid(n.textBox ?? n.box)),
+      ].filter((b): b is NonNullable<typeof b> => !!b)
+    : [];
+  // Compare against the live page re-stacked onto the design's sections, so a
+  // shorter section shows up once, as grey, instead of shifting all below it.
+  const alignedPng = usable ? alignedLivePng(capture.screenshot, pngSize(designPng), sections) : undefined;
+  const pix = pixelDiff(designPng, alignedPng ?? capture.screenshot, undefined, contentMask);
   if (Math.abs(designHeight - capture.height) > 40) {
     warnings.push(`Page height differs: design ${Math.round(designHeight)}px vs live ${Math.round(capture.height)}px.`);
   }
@@ -110,17 +158,24 @@ export async function runScan({ project, breakpointId, withChanges, refreshDesig
     matches,
     gaps,
     mismatchPercent: pix.percent,
+    sections: usable ? sectionSummary(sections) : undefined,
+    aligned: !!alignedPng,
     warnings,
   };
 
   await saveScanFile(scan.id, "design.png", designPng);
   await saveScanFile(scan.id, "site.png", capture.screenshot);
+  if (alignedPng) await saveScanFile(scan.id, "site-aligned.png", alignedPng);
   await saveScanFile(scan.id, "diff.png", pix.diffPng);
   await saveScan(scan);
   await updateProject(project.id, (p) => {
     p.lastScanId = scan.id;
     p.lastScanByBreakpoint = { ...(p.lastScanByBreakpoint ?? {}), [bp.id]: scan.id };
     if (bp.id === "desktop" || !p.breakpoints?.length) p.viewport = viewport;
+    if (unclippedScreen && !bp.height) {
+      const stored = p.breakpoints?.find((b) => b.id === bp.id);
+      if (stored) stored.height = unclippedScreen;
+    }
     p.scanHistory = [
       ...(p.scanHistory ?? []),
       {

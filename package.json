@@ -12,7 +12,9 @@
     "figma:plugin": "node scripts/make-figma-plugin.mjs",
     "figma:check": "tsx scripts/figma-export-check.ts",
     "test": "vitest run",
-    "typecheck": "tsc --noEmit"
+    "typecheck": "tsc --noEmit",
+    "figma:import": "tsx scripts/import-figma.ts",
+    "fixtures": "tsx scripts/fixture-proxy.ts"
   },
   "dependencies": {
     "@anthropic-ai/sdk": "^0.131.0",

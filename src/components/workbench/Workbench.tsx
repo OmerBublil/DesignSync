@@ -113,7 +113,9 @@ export default function Workbench({ projectId }: { projectId: string }) {
     return () => clearTimeout(t);
   }, [changes, project, post, frameTick]);
 
-  useEffect(() => post({ type: "mode", mode }), [mode, post, frameTick]);
+  useEffect(() => {
+    post({ type: "mode", mode });
+  }, [mode, post, frameTick]);
 
   const commit = useCallback((next: Change[]) => {
     setPast((p) => [...p.slice(-99), changesRef.current]);
@@ -169,6 +171,9 @@ export default function Workbench({ projectId }: { projectId: string }) {
         case "ds:undo": undo(); break;
         case "ds:redo": redo(); break;
         case "ds:notfound": notify("That element is not on the live page (it may be missing)."); break;
+        case "ds:steps":
+          if (!m.ok) notify(`Preview steps stopped at step ${m.step}: ${m.error}`);
+          break;
       }
     };
     window.addEventListener("message", onMsg);
@@ -306,7 +311,17 @@ export default function Workbench({ projectId }: { projectId: string }) {
     }
   };
 
-  const proxySrc = useMemo(() => (project ? `/api/proxy?url=${encodeURIComponent(project.siteUrl)}` : ""), [project]);
+  const hasSteps = !!(project?.steps?.length || project?.breakpoints?.some((b) => b.steps?.length) || project?.captureCss);
+  const proxySrc = useMemo(
+    () =>
+      project
+        ? `/api/proxy?url=${encodeURIComponent(project.siteUrl)}&project=${project.id}` +
+          (hasSteps ? `&bp=${encodeURIComponent(bp?.id ?? "")}` : "")
+        : "",
+    // Reload only when the page or its steps change, not on every project save.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [project?.id, project?.siteUrl, hasSteps, hasSteps ? bp?.id : null]
+  );
   const openGaps = useMemo(() => scan?.gaps.filter((g) => g.status === "open") ?? [], [scan]);
   const visibleChanges = useMemo(
     () => changes.filter((c) => !c.media || c.media === currentMedia),
@@ -318,6 +333,8 @@ export default function Workbench({ projectId }: { projectId: string }) {
       { id: "design", label: "Design", url: scanImage(scan.id, "design.png") },
       { id: "live", label: scan.withChanges ? "Live + fixes" : "Live", url: scanImage(scan.id, "site.png") },
     ];
+    // Live re-stacked onto the design's sections: compare a section with its own design section.
+    if (scan.aligned) out.splice(1, 0, { id: "aligned", label: "Live, aligned by section", url: scanImage(scan.id, "site-aligned.png") });
     const original = history.find((h) => !h.withChanges && h.scanId !== scan.id);
     if (original) out.push({ id: "before", label: "Before (first scan)", url: scanImage(original.scanId, "site.png") });
     const fixed = [...history].reverse().find((h) => h.withChanges && h.scanId !== scan.id);
@@ -424,6 +441,14 @@ export default function Workbench({ projectId }: { projectId: string }) {
                 <Settings2 className="size-3.5" />
               </button>
             </div>
+            <button
+              onClick={async () => setProject(await api.updateProject(project.id, { ignoreContent: !project.ignoreContent }))}
+              title={project.ignoreContent
+                ? "Design only: copy and photos may differ from the design (CMS content). Re-scan to apply."
+                : "Copy changes count as gaps. Click to compare design only. Re-scan to apply."}
+              className={cx("h-7 px-2 rounded-lg border text-[11px]", project.ignoreContent ? "border-sky-400/40 text-sky-200 bg-sky-400/10" : "border-line text-muted")}>
+              {project.ignoreContent ? "Design only" : "Design + content"}
+            </button>
             {breakpoints.length > 1 && (
               <button onClick={() => setScopeToBp(!scopeToBp)}
                 title="Where new edits apply"
