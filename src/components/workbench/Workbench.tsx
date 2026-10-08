@@ -3,11 +3,12 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
 import { useSearchParams } from "next/navigation";
 import {
-  ChevronLeft, Columns2, Eye, FileText, GitPullRequest, Hand, Layers, MousePointer2, RefreshCw, ScanSearch, Settings2, Sparkles,
+  ChevronLeft, Columns2, Eye, FileText, GitPullRequest, Hand, Layers, MessageSquare, MousePointer2, RefreshCw, ScanSearch, Settings2, Sparkles,
   SplitSquareHorizontal, SquareSplitHorizontal, Upload,
 } from "lucide-react";
 import { getBreakpoints } from "@/lib/breakpoints";
 import { api, reportUrl, scanImage, type Health } from "@/lib/client";
+import { describeSync } from "@/lib/comment-summary";
 import { changesToCss, mediaFor, uid, upsert } from "@/lib/css";
 import type { Change, ChatMessage, Gap, Project, Scan } from "@/lib/types";
 import { Button, cx, Logo, Spinner } from "../ui";
@@ -55,6 +56,7 @@ export default function Workbench({ projectId }: { projectId: string }) {
   const [showAutofix, setShowAutofix] = useState(false);
   const [showBreakpoints, setShowBreakpoints] = useState(false);
   const [showAutopilot, setShowAutopilot] = useState(false);
+  const [commenting, setCommenting] = useState(false);
   const [bpId, setBpId] = useState("desktop");
   const [scopeToBp, setScopeToBp] = useState(false);
 
@@ -271,6 +273,19 @@ export default function Workbench({ projectId }: { projectId: string }) {
     }
   };
 
+  // Open gaps become comments on their Figma layers; later scans reply to them.
+  const commentOnFigma = async () => {
+    if (!scan) return;
+    setCommenting(true);
+    try {
+      notify(`Figma comments: ${describeSync(await api.postFigmaComments(scan.id))}`);
+    } catch (e) {
+      notify((e as Error).message);
+    } finally {
+      setCommenting(false);
+    }
+  };
+
   // ---------- Gaps ----------
   const setGapStatus = async (gaps: Gap[], status: Gap["status"]) => {
     if (!scan) return;
@@ -409,6 +424,12 @@ export default function Workbench({ projectId }: { projectId: string }) {
             <a href={reportUrl(scan.id)} target="_blank" rel="noreferrer" title="Shareable QA report (HTML / PDF)">
               <Button variant="ghost" size="sm"><FileText className="size-3.5" /> Report</Button>
             </a>
+          )}
+          {scan && project.figma && (
+            <Button variant="ghost" size="sm" onClick={commentOnFigma} loading={commenting}
+              title="Post the open gaps as comments on the Figma layers (fixed ones get a reply)">
+              {!commenting && <MessageSquare className="size-3.5" />} Comment
+            </Button>
           )}
           {scan && changes.length > 0 && (
             <Button size="sm" onClick={() => runScan(undefined, true)} disabled={scanning} title="Re-scan with your changes applied">

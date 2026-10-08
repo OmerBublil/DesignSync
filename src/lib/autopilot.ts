@@ -6,12 +6,14 @@ import { autofix } from "./autofix";
 import { getBreakpoints } from "./breakpoints";
 import { config } from "./config";
 import { latestFigmaVersion } from "./figma";
+import { describeSync } from "./comment-summary";
+import { syncFigmaComments } from "./figma-comments";
 import { createDesignFixPr } from "./github";
 import { runScan } from "./scan";
 import { getProject, getScan, newId, saveAutopilotRun, updateProject } from "./store";
-import type { AutopilotRun, AutopilotSettings, Change, FigmaVersion, Project } from "./types";
+import type { AutopilotRun, AutopilotSettings, Change, CommentSyncResult, FigmaVersion, Project } from "./types";
 
-export const DEFAULT_AUTOPILOT: AutopilotSettings = { enabled: false, namedOnly: true, openPr: true, intervalSec: 60 };
+export const DEFAULT_AUTOPILOT: AutopilotSettings = { enabled: false, namedOnly: true, openPr: true, postComments: true, intervalSec: 60 };
 
 // Survives dev-server module reloads, so a reload can't start a second run.
 const g = globalThis as unknown as { __dsAutopilotRunning?: Set<string> };
@@ -125,6 +127,23 @@ async function execute(run: AutopilotRun) {
     run.changesAdded = project.changes.filter((c) => before.get(target(c)) !== c.value).length;
     const settings = { ...DEFAULT_AUTOPILOT, ...project.autopilot };
     if (!run.results.length) throw new Error("No breakpoint could be checked.");
+
+    // What the fixes couldn't close goes back to the designer, on the Figma layers.
+    if (settings.postComments) {
+      try {
+        const total: CommentSyncResult = { posted: 0, updated: 0, resolved: 0, unchanged: 0 };
+        for (const r of run.results) {
+          const scan = await getScan(r.scanId);
+          if (!scan) continue;
+          const res = await syncFigmaComments(scan);
+          for (const k of Object.keys(total) as (keyof CommentSyncResult)[]) total[k] += res[k];
+        }
+        run.comments = total;
+        await log(`Figma comments: ${describeSync(total)}.`);
+      } catch (e) {
+        await log(`Could not comment on Figma: ${(e as Error).message}`);
+      }
+    }
     if (!run.changesAdded) await log("The live site already matches — no new changes needed.");
     else if (!settings.openPr) await log(`${run.changesAdded} change(s) added to the change set (pull requests are off).`);
     else if (!project.repo) await log(`${run.changesAdded} change(s) added to the change set. Connect a GitHub repo to get a pull request.`);

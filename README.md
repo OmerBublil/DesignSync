@@ -28,6 +28,7 @@ as a GitHub pull request.
 | ↩️ | **Change set** | Every edit, whether visual, inspector, gap fix or AI, goes into one change set. You get undo/redo, CSS export and **Verify**, which re-scans with the changes applied. |
 | 🚀 | **Pull request agent** | Claude explores the GitHub repo, finds the code behind each change and edits it idiomatically: CSS rules, design tokens, Tailwind classes, the right media query. The edits are committed to a branch and a PR opens with a change table. |
 | 🤖 | **Design autopilot** | Watches the Figma file. When a designer saves a new version, DesignSync re-imports every breakpoint, runs Fix everything, verifies and opens a pull request whose body says which version triggered it and how each score moved. Driven by polling the version history or by a Figma webhook. |
+| 💬 | **Comments on Figma** | Open gaps are posted as comments pinned on their layers in the Figma file, so designers see them where they work. Each layer gets one thread: later scans reply when its gaps change, and reply "✅ Fixed" once it matches. Autopilot posts whatever its fixes couldn't close. |
 | 🧩 | **Figma plugin** | Exports any frame for DesignSync with no API quota. It also generates the responsive demo design. |
 | ✅ | **Tested** | Unit tests (Vitest) cover color science, matching, the gap engine, the Figma parser, change sets and scoring. GitHub Actions runs CI. |
 
@@ -65,6 +66,7 @@ flowchart LR
   AP --> SCAN
   AP --> AF
   AP --> PR
+  UI -->|POST /figma-comments| FIGMA
 ```
 
 **Flow (which API is called when)**
@@ -87,6 +89,8 @@ flowchart LR
    - A background loop (started in `src/instrumentation.ts`) polls **Figma** `GET /v1/files/:key/versions`, which is cheap on the quota. A **Figma webhook** (`FILE_VERSION_UPDATE`) can trigger the same run instantly.
    - On a new version: scan every breakpoint with a fresh design → Fix everything → verify → pull request.
 
+9. **Figma comments** (`POST /api/scans/:id/figma-comments`): **Figma** `POST /v1/files/:key/comments`, pinned to the frame at the layer's position, or as a reply (`comment_id`) to the layer's existing thread.
+
 ### Tech stack
 Next.js 16 (App Router) · React 19 · TypeScript · Tailwind CSS 4 · Playwright · Anthropic SDK (`claude-sonnet-5-5` by default) ·
 Figma REST API · Octokit · pixelmatch / pngjs · Zod · lucide-react
@@ -105,6 +109,7 @@ src/
     claude.ts          vision extraction, review, fix agent
     github.ts          PR agent
     autopilot.ts       Figma version → scan → fix → PR runs (+ autopilot-poller.ts)
+    figma-comments.ts  gaps as threads on the Figma layers
     editor-script.ts   the in-page visual editor
     inpage.ts          shared in-page selector + extraction code
 public/demo/           "Lumen" demo site (with deliberate drift) + its design export
@@ -124,7 +129,7 @@ On macOS you can also double-click **`Start DesignSync.command`**. It installs w
 | Variable | Needed for |
 |---|---|
 | `ANTHROPIC_API_KEY` | AI review, image designs, fix agent, PR agent |
-| `FIGMA_TOKEN` | Figma-link projects (Figma → Settings → Security → Personal access tokens, scope **File content: Read only**; autopilot also needs **File versions: Read**). Free Figma plans allow only a few API reads per month: DesignSync caches each frame, and the plugin's *Export selected frame* avoids the API entirely. |
+| `FIGMA_TOKEN` | Figma-link projects (Figma → Settings → Security → Personal access tokens, scope **File content: Read only**; autopilot also needs **File versions: Read**, comments need **Comments: Write**). Free Figma plans allow only a few API reads per month: DesignSync caches each frame, and the plugin's *Export selected frame* avoids the API entirely. |
 | `GITHUB_TOKEN` | Pull requests (fine-grained token: *Contents* + *Pull requests* read/write) |
 | `ANTHROPIC_MODEL` | Optional model override |
 | `FIGMA_WEBHOOK_PASSCODE` | Optional: accept Figma webhooks for autopilot |
@@ -155,6 +160,8 @@ Open a Figma-linked project and click **Autopilot**, then turn on **Watch the Fi
 1. fetches the new frames and scans every breakpoint with the current change set applied,
 2. runs **Fix everything** (Claude, then two engine passes, then a verification scan),
 3. opens a pull request (when a repo is connected) that names the Figma version and shows each breakpoint's score before and after.
+
+With **Comment on Figma** on (the default), gaps the fixes couldn't close are posted on their Figma layers, and threads from earlier runs get a reply when their layer matches. The **Comment** button in the workbench does the same for the scan you are looking at.
 
 **Run now** does the same without waiting for a new version. Runs and their logs are listed in the dialog and stored in `data/autopilot/`. The dev server must be running for the polling loop to work.
 

@@ -209,6 +209,8 @@ export interface Project {
   pullRequests: { url: string; number: number; createdAt: string }[];
   /** Watches the Figma file and runs scan → fix → PR when the design changes (lib/autopilot.ts). */
   autopilot?: AutopilotSettings;
+  /** Comments DesignSync posted on the Figma file, keyed by `${breakpointId}:${designNodeId}`. */
+  figmaComments?: Record<string, FigmaCommentThread>;
   createdAt: string;
   updatedAt: string;
 }
@@ -265,6 +267,8 @@ export interface AutopilotSettings {
   namedOnly: boolean;
   /** Open a pull request when the run produced changes and a repo is connected. */
   openPr: boolean;
+  /** Post the gaps left after fixing as comments on the Figma layers. */
+  postComments: boolean;
   /** Seconds between checks of the Figma file's version history. */
   intervalSec: number;
   /** Newest version already handled; a different one triggers a run. */
@@ -285,5 +289,19 @@ export interface AutopilotRun {
   results: { breakpointId: string; name: string; before: number; after: number; open: number; scanId: string }[];
   changesAdded: number;
   pr?: { url: string; number: number };
+  comments?: CommentSyncResult;
   error?: string;
 }
+
+/** One layer's comment thread on Figma. */
+export interface FigmaCommentThread {
+  commentId: string;
+  breakpointId: string;
+  nodeId: string;
+  /** The gaps the thread last described; a different set gets a reply. */
+  signature: string;
+  resolved?: boolean;
+  postedAt: string;
+}
+
+export interface CommentSyncResult { posted: number; updated: number; resolved: number; unchanged: number }

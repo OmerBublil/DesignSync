@@ -27,6 +27,7 @@ const PatchSchema = z.object({
   enabled: z.boolean().optional(),
   namedOnly: z.boolean().optional(),
   openPr: z.boolean().optional(),
+  postComments: z.boolean().optional(),
   intervalSec: z.number().int().min(30).max(3600).optional(),
 });
 

@@ -1,8 +1,9 @@
 "use client";
 // Design autopilot: watch the Figma file and ship fixes when the design changes.
 import { useEffect, useRef, useState } from "react";
-import { AlertTriangle, Bot, Check, ChevronDown, ExternalLink, GitPullRequest, Play, X as XIcon } from "lucide-react";
+import { AlertTriangle, Bot, Check, ChevronDown, ExternalLink, GitPullRequest, MessageSquare, Play, X as XIcon } from "lucide-react";
 import { api, type AutopilotState } from "@/lib/client";
+import { describeSync } from "@/lib/comment-summary";
 import { scoreColor } from "@/lib/score";
 import type { AutopilotRun, AutopilotSettings } from "@/lib/types";
 import { Button, cx, Spinner } from "../ui";
@@ -65,7 +66,7 @@ export function AutopilotDialog({ projectId, state, setState, hasRepo, onClose }
   const [error, setError] = useState("");
   const settings = state?.settings;
 
-  const save = async (patch: Partial<Pick<AutopilotSettings, "enabled" | "namedOnly" | "openPr" | "intervalSec">>) => {
+  const save = async (patch: Partial<Pick<AutopilotSettings, "enabled" | "namedOnly" | "openPr" | "postComments" | "intervalSec">>) => {
     setBusy(true);
     setError("");
     try {
@@ -104,6 +105,8 @@ export function AutopilotDialog({ projectId, state, setState, hasRepo, onClose }
                 checked={settings!.namedOnly} disabled={busy} onChange={(v) => save({ namedOnly: v })} />
               <Toggle label="Open a pull request" hint={hasRepo ? "Fixes are shipped as a PR to the connected repo." : "Connect a repo with Open PR first; until then fixes stay in the change set."}
                 checked={settings!.openPr} disabled={busy} onChange={(v) => save({ openPr: v })} />
+              <Toggle label="Comment on Figma" hint="Gaps the fixes couldn't close are posted on their layers, and threads get a reply once they match."
+                checked={settings!.postComments} disabled={busy} onChange={(v) => save({ postComments: v })} />
               <div className="flex items-center gap-3 px-3.5 py-2.5">
                 <div className="flex-1 text-xs">Check every</div>
                 <div className="flex rounded-lg border border-line p-0.5">
@@ -181,6 +184,11 @@ function RunCard({ run, defaultOpen }: { run: AutopilotRun; defaultOpen: boolean
           {run.changesAdded > 0 && <span className="text-emerald-200/70">· {run.changesAdded} change(s)</span>}
           <ExternalLink className="size-3 ml-auto" />
         </a>
+      )}
+      {run.comments && run.comments.posted + run.comments.updated + run.comments.resolved > 0 && (
+        <div className="mx-3 mb-2.5 flex items-center gap-2 text-[11px] text-muted">
+          <MessageSquare className="size-3.5" /> Figma: {describeSync(run.comments)}
+        </div>
       )}
       {open && (
         <div ref={logRef} className="mx-3 mb-3 rounded-lg border border-line bg-panel p-2.5 font-mono text-[10.5px] space-y-0.5 max-h-48 overflow-auto scroll-thin">

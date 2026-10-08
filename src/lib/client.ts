@@ -1,6 +1,6 @@
 // Browser-side API client.
 import type { AutofixEvent } from "./autofix-types";
-import type { AutopilotRun, AutopilotSettings, Change, ChatMessage, Gap, Project, Scan } from "./types";
+import type { AutopilotRun, AutopilotSettings, Change, CommentSyncResult, ChatMessage, Gap, Project, Scan } from "./types";
 export type { AutofixEvent };
 
 async function req<T>(url: string, init?: RequestInit): Promise<T> {
@@ -43,9 +43,10 @@ export const api = {
       json({ message, selectedSelector, scanId })
     ),
   autopilot: (id: string) => req<AutopilotState>(`/api/projects/${id}/autopilot`),
-  setAutopilot: (id: string, body: Partial<Pick<AutopilotSettings, "enabled" | "namedOnly" | "openPr" | "intervalSec">>) =>
+  setAutopilot: (id: string, body: Partial<Pick<AutopilotSettings, "enabled" | "namedOnly" | "openPr" | "postComments" | "intervalSec">>) =>
     req<AutopilotState>(`/api/projects/${id}/autopilot`, json(body, "PATCH")),
   runAutopilot: (id: string) => req<AutopilotRun>(`/api/projects/${id}/autopilot`, { method: "POST" }),
+  postFigmaComments: (scanId: string) => req<CommentSyncResult>(`/api/scans/${scanId}/figma-comments`, { method: "POST" }),
   /** Streams NDJSON progress events while the PR agent works. */
   openPr(id: string, onEvent: (e: { type: string; message?: string; error?: string; pr?: { url: string; number: number; files: string[] } }) => void) {
     return streamNdjson(`/api/projects/${id}/pr`, {}, onEvent);
