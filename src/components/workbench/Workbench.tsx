@@ -12,6 +12,7 @@ import { changesToCss, mediaFor, uid, upsert } from "@/lib/css";
 import type { Change, ChatMessage, Gap, Project, Scan } from "@/lib/types";
 import { Button, cx, Logo, Spinner } from "../ui";
 import { CompareCanvas, DiffCanvas, EditorCanvas, SliderCanvas, type OverlaySettings, type SliderSource } from "./Canvas";
+import { AutopilotButton, AutopilotDialog, useAutopilot } from "./Autopilot";
 import { AutofixDialog, BreakpointsDialog, breakpointIcon } from "./Dialogs";
 import ChatPanel from "./ChatPanel";
 import GapPanel from "./GapPanel";
@@ -53,6 +54,7 @@ export default function Workbench({ projectId }: { projectId: string }) {
   const [showPr, setShowPr] = useState(false);
   const [showAutofix, setShowAutofix] = useState(false);
   const [showBreakpoints, setShowBreakpoints] = useState(false);
+  const [showAutopilot, setShowAutopilot] = useState(false);
   const [bpId, setBpId] = useState("desktop");
   const [scopeToBp, setScopeToBp] = useState(false);
 
@@ -79,6 +81,24 @@ export default function Workbench({ projectId }: { projectId: string }) {
     setToast(msg);
     setTimeout(() => setToast((t) => (t === msg ? "" : t)), 3500);
   };
+
+  // ---------- Autopilot ----------
+  // A finished run changed the change set and scans on the server: take them over.
+  const bpIdRef = useRef(bpId);
+  bpIdRef.current = bpId;
+  const autopilot = useAutopilot(projectId, showAutopilot, async (run) => {
+    const fresh = await api.project(projectId).catch(() => null);
+    if (!fresh) return;
+    setProject(fresh);
+    setChanges(fresh.changes);
+    setPast([]);
+    setFuture([]);
+    const sid = fresh.lastScanByBreakpoint?.[bpIdRef.current];
+    if (sid) setScan(await api.getScan(sid).catch(() => null));
+    notify(run.status === "error" ? `Autopilot stopped: ${run.error}`
+      : run.pr ? `Autopilot opened pull request #${run.pr.number}`
+      : `Autopilot finished — ${run.changesAdded} change(s)`);
+  });
 
   // ---------- Load ----------
   useEffect(() => {
@@ -383,6 +403,7 @@ export default function Workbench({ projectId }: { projectId: string }) {
         </div>
 
         <div className="flex items-center gap-1.5 ml-auto">
+          <AutopilotButton state={autopilot.state} onClick={() => setShowAutopilot(true)} />
           <Button variant="ghost" size="sm" onClick={() => setShowUpload(true)} title="Design source / upload export"><Upload className="size-3.5" /></Button>
           {scan && (
             <a href={reportUrl(scan.id)} target="_blank" rel="noreferrer" title="Shareable QA report (HTML / PDF)">
@@ -540,6 +561,10 @@ export default function Workbench({ projectId }: { projectId: string }) {
         <AutofixDialog project={project} breakpoint={bp} aiEnabled={!!health?.anthropic}
           onClose={() => setShowAutofix(false)}
           onDone={async (s, next) => { setScan(s); commit(next); await refreshProject(); }} />
+      )}
+      {showAutopilot && (
+        <AutopilotDialog projectId={project.id} state={autopilot.state} setState={autopilot.setState}
+          hasRepo={!!project.repo} onClose={() => setShowAutopilot(false)} />
       )}
       {showBreakpoints && (
         <BreakpointsDialog project={project} onClose={() => setShowBreakpoints(false)}

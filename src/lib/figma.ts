@@ -2,7 +2,7 @@
 // DesignNodes and renders the frame as a PNG.
 import { config, ConfigError } from "./config";
 import { compositeLayers, unclipFrame } from "./figma-unclip";
-import type { DesignNode, DesignNodeType, FigmaRef, StyleSnapshot } from "./types";
+import type { DesignNode, DesignNodeType, FigmaRef, FigmaVersion, StyleSnapshot } from "./types";
 
 const API = "https://api.figma.com/v1";
 
@@ -20,10 +20,14 @@ export function parseFigmaUrl(url: string): FigmaRef | null {
   }
 }
 
-async function figmaFetch<T>(path: string): Promise<T> {
+export async function figmaFetch<T>(path: string, init: { method?: string; body?: unknown } = {}): Promise<T> {
   const token = config.figmaToken();
   if (!token) throw new ConfigError("Figma", "FIGMA_TOKEN");
-  const res = await fetch(`${API}${path}`, { headers: { "X-Figma-Token": token } });
+  const res = await fetch(`${API}${path}`, {
+    method: init.method ?? "GET",
+    headers: { "X-Figma-Token": token, ...(init.body ? { "content-type": "application/json" } : {}) },
+    body: init.body ? JSON.stringify(init.body) : undefined,
+  });
   if (!res.ok) {
     const body = await res.text();
     if (res.status === 429) {
@@ -34,6 +38,12 @@ async function figmaFetch<T>(path: string): Promise<T> {
           `Workaround: in Figma run Plugins → Development → DesignSync → "Export selected frame for DesignSync", ` +
           `then click Upload (↑) here and choose the JSON + PNG.`
       );
+    }
+    if (res.status === 403 && body.includes("file_comments:write")) {
+      throw new Error("Your Figma token can't post comments. Create a token with the \"Comments: Write\" scope and update FIGMA_TOKEN in .env.local.");
+    }
+    if (res.status === 403 && body.includes("file_versions:read")) {
+      throw new Error("Your Figma token can't read version history. Create a token with the \"File versions: Read\" scope and update FIGMA_TOKEN in .env.local.");
     }
     if (res.status === 403 && body.includes("file_content:read")) {
       throw new Error("Your Figma token is missing the \"File content: Read only\" scope. Create a new token with that scope and update FIGMA_TOKEN in .env.local.");
@@ -292,3 +302,23 @@ export async function fetchFigmaFrame(ref: FigmaRef, opts: { keepClipped?: boole
   const [frame] = await fetchFigmaFrames(ref.fileKey, [nodeId], { keepClipped: opts.keepClipped ? [nodeId] : [] });
   return frame;
 }
+
+interface FVersion { id: string; created_at: string; label?: string | null; description?: string | null; user?: { handle?: string } }
+
+/**
+ * Newest entry in the file's version history. Unlike /files and /images this
+ * endpoint is cheap on the Figma quota, so it is safe to poll.
+ */
+export async function latestFigmaVersion(fileKey: string, namedOnly: boolean): Promise<FigmaVersion | null> {
+  const data = await figmaFetch<{ versions: FVersion[] }>(`/files/${fileKey}/versions`);
+  const v = data.versions.find((x) => !namedOnly || !!x.label?.trim());
+  return v ? toVersion(v) : null;
+}
+
+export const toVersion = (v: FVersion): FigmaVersion => ({
+  id: String(v.id),
+  label: v.label?.trim() || undefined,
+  description: v.description?.trim() || undefined,
+  user: v.user?.handle,
+  createdAt: v.created_at,
+});

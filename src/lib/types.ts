@@ -207,6 +207,8 @@ export interface Project {
   lastScanByBreakpoint?: Record<string, string>;
   scanHistory?: ScanSummary[];
   pullRequests: { url: string; number: number; createdAt: string }[];
+  /** Watches the Figma file and runs scan → fix → PR when the design changes (lib/autopilot.ts). */
+  autopilot?: AutopilotSettings;
   createdAt: string;
   updatedAt: string;
 }
@@ -246,4 +248,42 @@ export interface ChatMessage {
   content: string;
   changes?: Change[];
   createdAt: string;
+}
+
+/** A saved version in a Figma file's history. */
+export interface FigmaVersion {
+  id: string;
+  label?: string;
+  description?: string;
+  user?: string;
+  createdAt: string;
+}
+
+export interface AutopilotSettings {
+  enabled: boolean;
+  /** Only react to named versions ("Save to version history"), not autosaves. */
+  namedOnly: boolean;
+  /** Open a pull request when the run produced changes and a repo is connected. */
+  openPr: boolean;
+  /** Seconds between checks of the Figma file's version history. */
+  intervalSec: number;
+  /** Newest version already handled; a different one triggers a run. */
+  lastVersionId?: string;
+  lastCheckedAt?: string;
+  lastError?: string;
+}
+
+export interface AutopilotRun {
+  id: string;
+  projectId: string;
+  trigger: "poll" | "webhook" | "manual";
+  version?: FigmaVersion;
+  status: "running" | "done" | "error";
+  startedAt: string;
+  finishedAt?: string;
+  log: { at: string; message: string }[];
+  results: { breakpointId: string; name: string; before: number; after: number; open: number; scanId: string }[];
+  changesAdded: number;
+  pr?: { url: string; number: number };
+  error?: string;
 }

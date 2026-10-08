@@ -27,6 +27,7 @@ as a GitHub pull request.
 | 📄 | **Shareable QA report** | A self-contained HTML report with score, history, screenshots, every gap with crops and suggested fixes, and Claude's summary. Print it to PDF for designers and PMs. |
 | ↩️ | **Change set** | Every edit, whether visual, inspector, gap fix or AI, goes into one change set. You get undo/redo, CSS export and **Verify**, which re-scans with the changes applied. |
 | 🚀 | **Pull request agent** | Claude explores the GitHub repo, finds the code behind each change and edits it idiomatically: CSS rules, design tokens, Tailwind classes, the right media query. The edits are committed to a branch and a PR opens with a change table. |
+| 🤖 | **Design autopilot** | Watches the Figma file. When a designer saves a new version, DesignSync re-imports every breakpoint, runs Fix everything, verifies and opens a pull request whose body says which version triggered it and how each score moved. Driven by polling the version history or by a Figma webhook. |
 | 🧩 | **Figma plugin** | Exports any frame for DesignSync with no API quota. It also generates the responsive demo design. |
 | ✅ | **Tested** | Unit tests (Vitest) cover color science, matching, the gap engine, the Figma parser, change sets and scoring. GitHub Actions runs CI. |
 
@@ -60,6 +61,10 @@ flowchart LR
   AF --> SCAN
   UI -->|POST /pr| PR -->|tool use| CLAUDE
   PR -->|Octokit: tree, commit, branch, PR| GH[(GitHub API)]
+  FIGMA -.->|"new version (poll / webhook)"| AP[Autopilot]
+  AP --> SCAN
+  AP --> AF
+  AP --> PR
 ```
 
 **Flow (which API is called when)**
@@ -78,6 +83,10 @@ flowchart LR
    - A **Claude** tool-use loop runs `search`, `read_file` and `edit_file`.
    - **GitHub API** then creates a tree, a commit, a branch and the pull request.
 
+8. **Autopilot** (`/api/projects/:id/autopilot`, `POST /api/webhooks/figma`)
+   - A background loop (started in `src/instrumentation.ts`) polls **Figma** `GET /v1/files/:key/versions`, which is cheap on the quota. A **Figma webhook** (`FILE_VERSION_UPDATE`) can trigger the same run instantly.
+   - On a new version: scan every breakpoint with a fresh design → Fix everything → verify → pull request.
+
 ### Tech stack
 Next.js 16 (App Router) · React 19 · TypeScript · Tailwind CSS 4 · Playwright · Anthropic SDK (`claude-sonnet-5-5` by default) ·
 Figma REST API · Octokit · pixelmatch / pngjs · Zod · lucide-react
@@ -95,6 +104,7 @@ src/
     pixel.ts           pixel diff
     claude.ts          vision extraction, review, fix agent
     github.ts          PR agent
+    autopilot.ts       Figma version → scan → fix → PR runs (+ autopilot-poller.ts)
     editor-script.ts   the in-page visual editor
     inpage.ts          shared in-page selector + extraction code
 public/demo/           "Lumen" demo site (with deliberate drift) + its design export
@@ -114,9 +124,11 @@ On macOS you can also double-click **`Start DesignSync.command`**. It installs w
 | Variable | Needed for |
 |---|---|
 | `ANTHROPIC_API_KEY` | AI review, image designs, fix agent, PR agent |
-| `FIGMA_TOKEN` | Figma-link projects (Figma → Settings → Security → Personal access tokens, scope **File content: Read only**). Free Figma plans allow only a few API reads per month: DesignSync caches each frame, and the plugin's *Export selected frame* avoids the API entirely. |
+| `FIGMA_TOKEN` | Figma-link projects (Figma → Settings → Security → Personal access tokens, scope **File content: Read only**; autopilot also needs **File versions: Read**). Free Figma plans allow only a few API reads per month: DesignSync caches each frame, and the plugin's *Export selected frame* avoids the API entirely. |
 | `GITHUB_TOKEN` | Pull requests (fine-grained token: *Contents* + *Pull requests* read/write) |
 | `ANTHROPIC_MODEL` | Optional model override |
+| `FIGMA_WEBHOOK_PASSCODE` | Optional: accept Figma webhooks for autopilot |
+| `DESIGNSYNC_AUTOPILOT=off` | Optional: don't start the autopilot polling loop |
 
 ### Try the demo
 Click **Try the demo** on the home page. It creates a responsive project for the bundled *Lumen* landing page, which drifts from its design on purpose, at Desktop, Tablet and Mobile, and scans Desktop. The scan finds about 35 gaps (6.3% pixel mismatch, score 56). Press **Fix everything** to watch the score climb to about 96, then open **Before / after** and **Report**.
@@ -136,6 +148,21 @@ The repo ships a Figma plugin that recreates the demo design as real Figma layer
    - **Target design:** Figma link (paste the link from step 4)
 
    You need `FIGMA_TOKEN` in `.env.local` for this.
+
+### Design autopilot
+Open a Figma-linked project and click **Autopilot**, then turn on **Watch the Figma file**. The current version becomes the baseline. When a designer next saves a version (**File → Save to version history**, or any autosave if *Only named versions* is off), DesignSync:
+
+1. fetches the new frames and scans every breakpoint with the current change set applied,
+2. runs **Fix everything** (Claude, then two engine passes, then a verification scan),
+3. opens a pull request (when a repo is connected) that names the Figma version and shows each breakpoint's score before and after.
+
+**Run now** does the same without waiting for a new version. Runs and their logs are listed in the dialog and stored in `data/autopilot/`. The dev server must be running for the polling loop to work.
+
+For instant runs without polling, register a Figma webhook. Expose the server publicly first, for example with `cloudflared tunnel --url http://localhost:4321`:
+```bash
+curl -X POST https://api.figma.com/v2/webhooks -H "X-Figma-Token: $FIGMA_TOKEN" -H "content-type: application/json" \
+  -d '{"event_type":"FILE_VERSION_UPDATE","context":"file","context_id":"<file key>","endpoint":"https://<tunnel>/api/webhooks/figma","passcode":"<FIGMA_WEBHOOK_PASSCODE>"}'
+```
 
 ### Import a whole Figma file
 `npm run figma:import -- figma-import.hertz.json` creates one project per route from a mapping file (route → mobile / tablet / desktop frame ids). Frames are fetched in batches — a handful of API calls for the whole file — and cached, so scans don't touch the Figma API. `--dry-run` shows the plan, `--only=Home,Blog` limits it. Entries holding `<placeholders>` are skipped until filled in; `vars` hold shared path fragments (`{search}`).
