@@ -21,6 +21,8 @@ const running = (g.__dsAutopilotRunning ??= new Set<string>());
 export const isAutopilotRunning = (projectId: string) => running.has(projectId);
 
 const now = () => new Date().toISOString();
+/** Baseline of a file with no matching version yet: the first one to appear is new. */
+const NO_VERSION = "none";
 
 /** Why autopilot can't run for a project, or null when it can. */
 export function autopilotBlocker(project: Project): string | null {
@@ -39,7 +41,7 @@ export async function patchAutopilot(projectId: string, patch: Partial<Autopilot
 export async function recordBaseline(project: Project) {
   const settings = { ...DEFAULT_AUTOPILOT, ...project.autopilot };
   const version = await latestFigmaVersion(project.figma!.fileKey, settings.namedOnly);
-  return patchAutopilot(project.id, { lastVersionId: version?.id, lastCheckedAt: now(), lastError: undefined });
+  return patchAutopilot(project.id, { lastVersionId: version?.id ?? NO_VERSION, lastCheckedAt: now(), lastError: undefined });
 }
 
 /**
@@ -58,7 +60,7 @@ export async function checkForDesignUpdate(projectId: string, trigger: "poll" | 
     return null;
   }
   const isNew = !!version && version.id !== settings.lastVersionId;
-  await patchAutopilot(projectId, { lastCheckedAt: now(), lastError: undefined, ...(version ? { lastVersionId: version.id } : {}) });
+  await patchAutopilot(projectId, { lastCheckedAt: now(), lastError: undefined, lastVersionId: version?.id ?? settings.lastVersionId ?? NO_VERSION });
   // Without a baseline the poller can't tell new from old; a webhook always means new.
   if (!isNew || (trigger === "poll" && !settings.lastVersionId)) return null;
   return startAutopilot(projectId, trigger, version!);

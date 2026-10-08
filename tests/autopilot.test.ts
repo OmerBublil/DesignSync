@@ -76,6 +76,16 @@ describe("design autopilot", () => {
     expect(calls.scans).toEqual([]);
   });
 
+  it("treats the first named version as new when the file had none", async () => {
+    const p = await makeProject();
+    figma.latest = null;
+    await patchAutopilot(p.id, { enabled: true });
+    expect(await checkForDesignUpdate(p.id)).toBeNull();
+    figma.latest = { id: "v5", label: "First named", createdAt: "2026-10-05T00:00:00Z" };
+    expect((await checkForDesignUpdate(p.id))?.version?.id).toBe("v5");
+    await settle(p.id);
+  });
+
   it("refreshes, fixes and opens a PR when a new version appears", async () => {
     const p = await makeProject();
     await patchAutopilot(p.id, { enabled: true, lastVersionId: "v1" });
