@@ -3,7 +3,7 @@
 import { promises as fs } from "fs";
 import path from "path";
 import { nanoid } from "nanoid";
-import type { ChatMessage, Project, Scan } from "./types";
+import type { AutopilotRun, ChatMessage, Project, Scan } from "./types";
 
 export const DATA_DIR = process.env.DESIGNSYNC_DATA_DIR || path.join(process.cwd(), "data");
 
@@ -104,6 +104,20 @@ export async function getChat(projectId: string): Promise<ChatMessage[]> {
 
 export async function saveChat(projectId: string, messages: ChatMessage[]) {
   await writeJson(chatFile(projectId), messages);
+}
+
+// ---------- Autopilot runs (newest first) ----------
+
+const runsFile = (projectId: string) => path.join(DATA_DIR, "autopilot", `${projectId}.json`);
+
+export async function getAutopilotRuns(projectId: string): Promise<AutopilotRun[]> {
+  if (!/^[\w-]+$/.test(projectId)) return [];
+  return (await readJson<AutopilotRun[]>(runsFile(projectId))) ?? [];
+}
+
+export async function saveAutopilotRun(run: AutopilotRun) {
+  const runs = (await getAutopilotRuns(run.projectId)).filter((r) => r.id !== run.id);
+  await writeJson(runsFile(run.projectId), [run, ...runs].sort((a, b) => b.startedAt.localeCompare(a.startedAt)).slice(0, 20));
 }
 
 // ---------- Project design assets (uploaded PNG / Figma JSON) ----------

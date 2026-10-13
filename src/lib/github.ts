@@ -27,7 +27,11 @@ export interface PrResult {
   summary: string;
 }
 
-export async function createDesignFixPr(project: Project, scan: Scan | null, log: PrProgress = () => {}): Promise<PrResult> {
+export async function createDesignFixPr(
+  project: Project, scan: Scan | null, log: PrProgress = () => {},
+  /** Markdown shown at the top of the PR body, e.g. what triggered an autopilot run. */
+  opts: { context?: string } = {}
+): Promise<PrResult> {
   const token = config.githubToken();
   if (!token) throw new ConfigError("GitHub", "GITHUB_TOKEN");
   if (!project.repo) throw new Error("Connect a GitHub repository to this project first.");
@@ -234,7 +238,7 @@ idiomatically:
     .map((c) => `| \`${c.selector.length > 60 ? "…" + c.selector.slice(-60) : c.selector}\`${c.media ? ` <sub>@media ${c.media}</sub>` : ""} | \`${c.property}\` | \`${c.previous ?? "—"}\` → \`${c.value}\` | ${c.source} |`)
     .join("\n");
   const body = `## 🎨 Design fixes from DesignSync
-
+${opts.context ? `\n${opts.context}\n` : ""}
 ${summary}
 
 ### Validated changes
