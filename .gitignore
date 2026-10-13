@@ -43,3 +43,7 @@ next-env.d.ts
 # DesignSync runtime data
 /data
 !.env.example
+
+# Private Figma import mappings (keep figma-import.example.json)
+figma-import.*.json
+!figma-import.example.json

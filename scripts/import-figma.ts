@@ -2,7 +2,7 @@
 // from a mapping file of Figma frames, so a whole Figma file can be brought in
 // at once instead of pasting links one by one.
 //
-//   npm run figma:import -- figma-import.hertz.json [--dry-run] [--only=Home,Blog] [--no-fetch]
+//   npm run figma:import -- figma-import.example.json [--dry-run] [--only=Home,Blog] [--no-fetch]
 //
 // Mapping file: { fileKey, siteBase, namePrefix?, repo?, baseBranch?,
 //   pages: [{ name, path, mobile?, desktop?, tablet?, steps?, mobileSteps?, desktopSteps?, area? }] }

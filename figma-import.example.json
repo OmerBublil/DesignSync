@@ -1,0 +1,18 @@
+{
+  "$comment": "Figma frames → site routes. Copy to figma-import.<name>.json (git-ignored), fill in your file key and frame ids, then run: npm run figma:import -- figma-import.<name>.json [--only=Name] [--dry-run]. Entries with <placeholders> are skipped until filled in. Steps (click/hover/fill/press/waitFor/wait/scrollTo, CSS selectors) run before capture — see src/lib/steps.ts. area 'viewport' compares one screen (popups).",
+  "fileKey": "<figma-file-key>",
+  "siteBase": "http://localhost:3002",
+  "namePrefix": "My site · ",
+  "repo": "<owner>/<repo>",
+  "baseBranch": "main",
+  "ignoreContent": true,
+  "vars": { "search": "q=<query>&page=1" },
+  "pages": [
+    { "name": "Home", "path": "/", "mobile": "<node-id>", "tablet": "<node-id>", "desktop": "<node-id>" },
+    { "name": "Search results", "path": "/search?{search}", "mobile": "<node-id>", "desktop": "<node-id>" },
+    {
+      "name": "Login popup", "path": "/", "desktop": "<node-id>", "area": "viewport",
+      "steps": [{ "click": "header .login" }, { "waitFor": "[role=dialog]" }]
+    }
+  ]
+}

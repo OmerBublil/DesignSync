@@ -1,12 +1,12 @@
 // Fixture proxy: sits between the app and its backend API and records /
 // replays responses, so scans of data-driven pages (search results, checkout)
-// see the same cars and prices every time.
+// see the same items and prices every time.
 //
-//   npm run fixtures -- --target=http://localhost:3002 [--port=3102] [--set=hertz]
+//   npm run fixtures -- --target=http://localhost:3002 [--port=3102] [--set=mysite]
 //                       [--mode=auto|replay|record|pass] [--ignore=requestId,ts]
-//                       [--delay=/rental/cars=8000]
+//                       [--delay=/api/search=8000]
 //
-// Then start the app with its API URL pointed here, e.g. for Hertz:
+// Then start the app with its API URL pointed here, e.g.:
 //   SERVER_API_URL=http://localhost:3102 NEXT_PUBLIC_SERVER_API_URL=http://localhost:3102 yarn dev
 //
 // Modes: auto (default) replays what exists and records the rest; replay never

@@ -71,7 +71,7 @@ export async function writeFixture(dir: string, file: string, fixture: Fixture) 
   await fs.writeFile(path.join(dir, file), JSON.stringify(fixture, null, 2));
 }
 
-/** Delay rules ("/rental/cars=8000"): hold matching responses to capture loading states. */
+/** Delay rules ("/api/search=8000"): hold matching responses to capture loading states. */
 export function parseDelays(specs: string[]): { prefix: string; ms: number }[] {
   return specs.map((s) => {
     const i = s.lastIndexOf("=");
